@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Puente Alexa – Opciones</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body>
+  <main>
+    <h1>Puente Alexa – Opciones</h1>
+    <form id="f">
+      <label>Endpoint de eventos (POST)
+        <input name="endpointUrl" type="url" placeholder="https://api.tudominio.com/alexa/events">
+      </label>
+      <label>Token del negocio (Bearer)
+        <input name="token" type="password" autocomplete="off">
+      </label>
+      <label>ID del negocio
+        <input name="businessId" placeholder="mi-negocio">
+      </label>
+      <div class="row">
+        <label>Marketplace de Amazon
+          <input name="amazonPage" placeholder="amazon.com">
+        </label>
+        <label>Locale para voz
+          <input name="locale" placeholder="es-US">
+        </label>
+        <label>Consulta cada (s, mín. 30)
+          <input name="pollSeconds" type="number" min="30" step="5">
+        </label>
+      </div>
+      <label>Lista de stock a vigilar (nombre exacto de la lista en Alexa; vacío = no vigilar)
+        <input name="stockListName" placeholder="stock">
+      </label>
+      <label>Lista de calibración de nombres para voz (se lee solo a pedido)
+        <input name="calibrationListName" placeholder="calibracion">
+      </label>
+      <label class="check"><input name="enabled" type="checkbox"> Lector activo</label>
+      <label class="check"><input name="spoofOrigin" type="checkbox"> Reescribir Origin/Referer hacia alexa.* (recomendado; desactivar solo para pruebas)</label>
+      <label class="check"><input name="cachedNotifications" type="checkbox"> Usar <code>cached=true</code> en /api/notifications (como alexapy)</label>
+      <button type="submit">Guardar</button>
+      <p id="msg" class="muted"></p>
+    </form>
+  </main>
+  <script src="opciones.js"></script>
+</body>
+</html>

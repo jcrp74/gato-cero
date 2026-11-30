@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Chequeo de sintaxis</title></head>
+<body>
+<pre id="out">Corriendo…</pre>
+<script>
+  // Abrir con un navegador que permita leer file:// (p.ej. --allow-file-access-from-files) o servir la carpeta.
+  const files = ['core.js', 'alexa-client.js', 'sink.js', 'background.js', 'opciones.js', 'diagnostico.js'];
+  (async () => {
+    const lines = [];
+    let ok = 0;
+    for (const f of files) {
+      try {
+        const src = await (await fetch('../extension/' + f)).text();
+        new Function(src); // solo compila, no ejecuta
+        lines.push('OK   ' + f); ok++;
+      } catch (e) { lines.push('FAIL ' + f + ' — ' + e.message); }
+    }
+    try {
+      const src = await (await fetch('../cloud/worker-ingest.example.js')).text();
+      new Function(src.replace(/^export default /m, 'const __w = ')); ok++;
+      lines.push('OK   cloud/worker-ingest.example.js');
+    } catch (e) { lines.push('FAIL cloud/worker-ingest.example.js — ' + e.message); }
+    try {
+      JSON.parse(await (await fetch('../extension/manifest.json')).text()); ok++;
+      lines.push('OK   manifest.json');
+    } catch (e) { lines.push('FAIL manifest.json — ' + e.message); }
+    const total = files.length + 2;
+    document.title = (ok === total ? 'PASS ' : 'FAIL ') + ok + '/' + total;
+    document.getElementById('out').textContent = lines.join('\n');
+  })();
+</script>
+</body>
+</html>

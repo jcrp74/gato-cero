@@ -1,0 +1,17 @@
+# gitleaks: reglas por defecto más dos excepciones acotadas (archivo + línea), revisadas a mano.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Clave PÚBLICA RSA de la extensión de Chrome (campo key del manifest: fija el id de la extensión; no es secreta)"
+condition = "AND"
+paths = ['''connectors/alexa-timers/extension/manifest\.json''']
+regexTarget = "line"
+regexes = ['''^\s*"key":\s*"MIIBIjAN''']
+
+[[allowlists]]
+description = "Token falso de las pruebas del limpiador C4"
+condition = "AND"
+paths = ['''internal/proto/sanitizer_test\.go''']
+regexTarget = "line"
+regexes = ['''localhost:8080/api\?token=abc123456789''']

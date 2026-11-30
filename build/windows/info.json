@@ -1,0 +1,15 @@
+{
+  "fixed": {
+    "file_version": "0.7.0.0"
+  },
+  "info": {
+    "0000": {
+      "ProductVersion": "0.7.0",
+      "CompanyName": "Visor Peru",
+      "FileDescription": "Gato Cero - Asistente y soporte en tiempo real",
+      "LegalCopyright": "Copyright (c) 2026 Visor Peru",
+      "ProductName": "Gato Cero",
+      "Comments": "Instalacion segura en espacio de usuario (HKCU)"
+    }
+  }
+}

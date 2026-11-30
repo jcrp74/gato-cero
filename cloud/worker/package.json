@@ -1,0 +1,13 @@
+{
+  "name": "gato-cero-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo:local": "node local-server.mjs",
+    "start": "node local-server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  }
+}

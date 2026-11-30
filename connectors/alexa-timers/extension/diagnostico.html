@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Puente Alexa</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="popup">
+  <main>
+    <header class="top">
+      <h1>Puente Alexa <span id="version" class="muted small"></span></h1>
+      <span id="pill" class="pill">…</span>
+    </header>
+
+    <!-- ===================== FUNCIONES (uso diario) ===================== -->
+    <section class="group">
+      <h2 class="group-title">Funciones</h2>
+
+      <div class="card">
+        <p id="summary" class="muted">Cargando estado…</p>
+        <p id="alert" class="bad" hidden></p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Timers activos ahora</h3>
+          <span id="activeCount" class="muted small"></span>
+        </div>
+        <ul id="active" class="timers"><li class="muted">—</li></ul>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Carta del día <span id="stockName" class="muted small"></span></h3>
+          <span id="stockCount" class="muted small"></span>
+        </div>
+        <ul id="stock" class="timers"><li class="muted">—</li></ul>
+      </div>
+
+      <div class="bar">
+        <button id="poll">Consultar ahora</button>
+        <button id="opts" class="secondary">Opciones</button>
+      </div>
+    </section>
+
+    <!-- ===================== CONFIGURACIÓN ===================== -->
+    <section class="group">
+      <h2 class="group-title">Configuración</h2>
+
+      <details data-key="lista">
+        <summary>Panel de la lista de stock</summary>
+        <div class="body">
+          <p class="muted small">Edita la lista desde la PC, sin la app. Lo que se escribe aquí queda tal cual (sin reconocimiento de voz).</p>
+          <label>Artículo nuevo <input id="listItem" maxlength="120" value="Cuchareable Oreo"></label>
+          <div class="bar">
+            <button id="addItem" class="small-btn">Agregar</button>
+            <button id="clearList" class="small-btn danger">Borrar todos</button>
+          </div>
+          <ul id="listPanel" class="timers"><li class="muted small">—</li></ul>
+          <p id="listmsg" class="muted small"></p>
+        </div>
+      </details>
+
+      <details data-key="calibracion">
+        <summary>Calibración de nombres para voz</summary>
+        <div class="body">
+          <p class="muted small">Dicta cada producto a la lista "calibración" ("Alexa, agrega galletón red velvet a la lista calibración"). Aquí verás cómo lo escribió Alexa: ese texto es su <b>nombre para voz</b>. Si cambia en cada intento, conviene un nombre más fácil.</p>
+          <div class="bar">
+            <button id="calRead" class="small-btn">Leer calibración</button>
+            <button id="calCopy" class="small-btn secondary">Copiar nombres</button>
+            <button id="calClear" class="small-btn danger">Vaciar calibración</button>
+          </div>
+          <ul id="calList" class="timers"><li class="muted small">—</li></ul>
+          <p id="calmsg" class="muted small"></p>
+        </div>
+      </details>
+
+      <details data-key="voz">
+        <summary>Prueba de voz (TTS)</summary>
+        <div class="body">
+          <label>Dispositivo <select id="device"><option value="">Pulsa "Cargar dispositivos"</option></select></label>
+          <label>Texto (máx. 250) <input id="text" maxlength="250" value="Prueba del puente de Alexa"></label>
+          <div class="bar">
+            <button id="loadDevices" class="small-btn secondary">Cargar dispositivos</button>
+            <button id="speak" class="small-btn" disabled>Hablar</button>
+            <button id="announce" class="small-btn secondary" disabled>Anuncio</button>
+          </div>
+          <p id="ttsmsg" class="muted small"></p>
+        </div>
+      </details>
+    </section>
+
+    <!-- ===================== DIAGNÓSTICOS ===================== -->
+    <section class="group">
+      <h2 class="group-title">Diagnóstico y desarrollo</h2>
+
+      <details data-key="chequeo">
+        <summary>Chequeo de conexión <span id="chequeoBadge" class="muted small"></span></summary>
+        <div class="body">
+          <div class="bar">
+            <button id="diag" class="small-btn">Ejecutar</button>
+            <button class="small-btn secondary" data-copy="chequeo">Copiar</button>
+          </div>
+          <div id="steps"><p class="muted small">Revisa sesión, CSRF, dispositivos y notificaciones. No muestra cookies ni claves.</p></div>
+        </div>
+      </details>
+
+      <details data-key="bandeja">
+        <summary>Bandeja de salida <span id="bandejaBadge" class="muted small"></span></summary>
+        <div class="body">
+          <p class="muted small">Eventos esperando a ser enviados a la nube. Se muestran los 20 más recientes (el último arriba); "Copiar" copia todos.</p>
+          <div class="bar">
+            <button class="small-btn secondary" data-refresh="bandeja">Refrescar</button>
+            <button class="small-btn secondary" data-copy="bandeja">Copiar</button>
+            <button id="clear" class="small-btn danger">Vaciar</button>
+          </div>
+          <pre id="outbox">—</pre>
+        </div>
+      </details>
+
+      <details data-key="estado">
+        <summary>Estado interno y consumo</summary>
+        <div class="body">
+          <div class="bar">
+            <button class="small-btn secondary" data-refresh="estado">Refrescar</button>
+            <button class="small-btn secondary" data-copy="estado">Copiar</button>
+          </div>
+          <dl id="metrics" class="kv"></dl>
+          <pre id="state">—</pre>
+        </div>
+      </details>
+    </section>
+    <p id="toast" class="toast" hidden></p>
+  </main>
+  <script src="diagnostico.js"></script>
+</body>
+</html>

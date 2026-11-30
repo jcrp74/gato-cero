@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Pruebas core.js</title>
+  <style>
+    :root { --bg:#fff; --fg:#1b1b1b; --ok:#2e7d32; --bad:#c62828; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#161616; --fg:#eee; --ok:#66bb6a; --bad:#ef5350; } }
+    body { background:var(--bg); color:var(--fg); font:14px/1.5 system-ui, sans-serif; margin:0; padding:16px; }
+    .ok { color:var(--ok); } .bad { color:var(--bad); }
+  </style>
+</head>
+<body>
+  <h1 id="sum">Corriendo…</h1>
+  <ul id="list"></ul>
+  <script src="../extension/core.js"></script>
+  <script src="core.test.js"></script>
+  <script>
+    const r = AlexaTimersTests.run();
+    const sum = document.getElementById('sum');
+    sum.textContent = `${r.passed}/${r.total} pruebas OK`;
+    sum.className = r.passed === r.total ? 'ok' : 'bad';
+    document.title = (r.passed === r.total ? 'PASS ' : 'FAIL ') + r.passed + '/' + r.total;
+    for (const t of r.results) {
+      const li = document.createElement('li');
+      li.className = t.ok ? 'ok' : 'bad';
+      li.textContent = (t.ok ? '✔ ' : '✘ ') + t.name + (t.error ? ' — ' + t.error : '');
+      document.getElementById('list').appendChild(li);
+    }
+    window.__results = r;
+  </script>
+</body>
+</html>

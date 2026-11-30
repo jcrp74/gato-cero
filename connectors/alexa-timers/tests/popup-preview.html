@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Vista previa del popup</title>
+  <link rel="stylesheet" href="../extension/ui.css">
+</head>
+<body class="popup">
+<script>
+  // Vista previa del popup SIN Chrome ni Amazon: simula el service worker con datos de ejemplo.
+  // Abrir con un navegador que permita file:// (--allow-file-access-from-files) o sirviendo la carpeta.
+  // ?open=all abre todas las secciones; ?expired=1 simula sesión vencida.
+  const q = new URLSearchParams(location.search);
+  const now = Date.now();
+  const timers = {
+    a: { id: 'a', label: 'Pan', status: 'ON', remainingMs: 95000, localEndAt: now + 95000, deviceSerial: 'S1' },
+    b: { id: 'b', label: 'Café', status: 'PAUSED', remainingMs: 240000, localEndAt: null, deviceSerial: 'S1' },
+  };
+  const outbox = [
+    { type: 'timer.created', event_id: 'a:1:timer.created', occurred_at: new Date(now - 25000).toISOString(), timer: { label: 'Pan', duration_ms: 120000 }, device: { name: 'Sala Echo Dot' } },
+    { type: 'agent.heartbeat', event_id: 'hb:1', occurred_at: new Date(now - 60000).toISOString(), data: { session: 'ok' } },
+  ];
+  const state = {
+    snapshot: { takenAt: now - 8000, timers }, deviceNames: { S1: 'Sala Echo Dot' },
+    sessionStatus: q.get('expired') ? 'expired' : 'ok', lastOkAt: now - 8000,
+    lastError: q.get('expired') ? { kind: 'auth', message: 'Amazon respondió 401' } : null,
+    lastFlush: { at: now - 8000, sent: 0, pending: 2, error: 'Falta configurar endpointUrl' },
+    listSnapshot: { listId: 'L1', listName: 'stock', takenAt: now - 20000, items: {
+      i1: { id: 'i1', name: 'Cuchareable Oreo', status: 'COMPLETE', version: 2 },
+      i2: { id: 'i2', name: 'Cuchareable Alfajor', status: 'ACTIVE', version: 1 },
+      i3: { id: 'i3', name: 'Galletón Red Velvet', status: 'ACTIVE', version: 1 },
+      i4: { id: 'i4', name: 'Profiteroles', status: 'ACTIVE', version: 1 },
+    } },
+    metrics: { day: '2026-11-22', pollsToday: 412, errorsToday: 3, bytesToday: 412 * 9400, requestsToday: 420, avgPollMs: 310, lastPollMs: 280, avgBytes: 9400, lastBytes: 9350 },
+  };
+  const responses = {
+    getStatus: { state, pending: outbox.length, lastEvents: outbox, version: '0.4.0', pollSeconds: 30, enabled: true, endpointConfigured: false, storageBytes: 18432 },
+    getOutbox: outbox,
+    clearOutbox: { removed: 2 },
+    pollNow: { events: 0, session: 'ok' },
+    getDevices: [{ name: 'Sala Echo Dot', family: 'ECHO', serial: 'S1', online: true, timers_capable: true }],
+    speak: {},
+    listItemAction: { done: 1, action: 'delete' },
+    getCalibration: { list: 'Calibración', items: [
+      { name: 'galleta red velvet', at: now - 300000 }, { name: 'galleta red velvet', at: now - 240000 },
+      { name: 'uchariable de oreo', at: now - 180000 }, { name: 'cuchareable de oreo', at: now - 120000 },
+    ] },
+    clearCalibration: { list: 'Calibración', removed: 4 },
+    addListItem: { list: 'stock', added: 'Cuchareable Oreo', auth: 'solo sesión' },
+    diagnose: {
+      steps: [
+        { name: 'Cookies de Amazon en este perfil', ok: true, ms: 4, detail: 'Nombres presentes: at-main, csrf, session-id, …' },
+        { name: 'Host de la API (websiteApiUrl)', ok: true, ms: 180, detail: 'https://alexa.amazon.com' },
+        { name: 'Token CSRF', ok: true, ms: 2, detail: 'obtenido (valor oculto)' },
+        { name: 'Dispositivos', ok: true, ms: 240, detail: [{ name: 'Sala Echo Dot', family: 'ECHO' }] },
+        { name: 'Notificaciones (/api/notifications)', ok: true, ms: 300, detail: { total: 4, timers_activos: 1 } },
+        { name: 'Endpoint de la nube', ok: false, ms: 0, detail: 'error: Falta configurar endpointUrl en Opciones' },
+      ],
+      devices: [{ name: 'Sala Echo Dot', family: 'ECHO', serial: 'S1', online: true, timers_capable: true }],
+    },
+  };
+  window.chrome = {
+    runtime: {
+      sendMessage: async (m) => ({ ok: true, result: responses[m.cmd] }),
+      openOptionsPage: () => alert('(abriría Opciones)'),
+    },
+  };
+  (async () => {
+    const html = await (await fetch('../extension/diagnostico.html')).text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script').forEach((s) => s.remove());
+    document.body.insertAdjacentHTML('beforeend', doc.body.innerHTML);
+    if (q.get('open') === 'all') {
+      for (const k of ['chequeo', 'bandeja', 'estado', 'lista', 'calibracion', 'voz']) { try { localStorage.setItem('open:' + k, '1'); } catch (_) {} }
+    }
+    const s = document.createElement('script');
+    s.src = '../extension/diagnostico.js';
+    s.onload = () => { if (q.get('open') === 'all') setTimeout(() => { document.getElementById('diag').click(); document.getElementById('calRead').click(); }, 50); };
+    document.body.appendChild(s);
+  })();
+</script>
+</body>
+</html>

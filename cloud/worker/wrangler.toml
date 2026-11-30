@@ -1,0 +1,29 @@
+name = "gato-cero-worker"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[durable_objects]
+bindings = [
+  { name = "NODE_WATCHDOG", class_name = "NodeWatchdogDO" },
+  { name = "SUPPORT_HUB", class_name = "SupportHubDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["NodeWatchdogDO", "SupportHubDO"]
+
+# Repaso de GitHub cada 5 minutos (GitHub no reenvía solo los avisos fallidos).
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+DEADMAN_SILENCE_MIN = "12"
+# Clientes, repos y autores NO van aquí. Con realms (recomendado) cada realm declara "repo" y "authors"
+# en el secreto GATO_REALMS. En modo único (sin GATO_REALMS): GITHUB_REPO y GATO_AUTHORS como
+# `wrangler secret put` o `--var` al desplegar (ver README.md).
+# Tope de issues nuevos por hora.
+GATO_MAX_NEW_ISSUES_PER_HOUR = "20"
+# 28/11: el vigía del taller avisa cada 2 min; con 90 s (por defecto) se veía «stale» entre avisos
+WHATSAPP_STALE_MS = "180000"
+
+# Ninguna clave va aquí: se cargan con `wrangler secret put` (lista en README.md).

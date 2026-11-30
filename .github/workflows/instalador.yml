@@ -1,0 +1,43 @@
+# Compila GatoCero-Setup.exe y el zip beta en la nube (T-compilar-gato-action, 28 nov 2026).
+# Así ninguna PC necesita Go, Node ni wails3. Sin firma salvo que existan los secretos GATO_SIGN_* (sign_binaries.ps1).
+name: instalador
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: instalador-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Dependencias del frontend
+        run: npm --prefix frontend ci
+      - name: wails3 v3.1.0 (iconos y manifiesto de Windows)
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - name: Pruebas de Go
+        run: go test -count=1 ./...
+        env:
+          CGO_ENABLED: "0"
+      - name: Empaquetar (scripts/bundle_beta.ps1)
+        shell: pwsh
+        run: ./scripts/bundle_beta.ps1
+      - name: SHA256 de lo entregado
+        shell: pwsh
+        run: Get-FileHash -Algorithm SHA256 bin/beta/GatoCero-Setup.exe, bin/beta/GatoCero-Beta-win11-x64.zip | Format-Table -AutoSize | Out-String -Width 200
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GatoCero-instalador
+          path: |
+            bin/beta/GatoCero-Setup.exe
+            bin/beta/GatoCero-Beta-win11-x64.zip
+          retention-days: 14

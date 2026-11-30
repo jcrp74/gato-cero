@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Puente Alexa – Timers",
+  "version": "0.4.0",
+  "description": "Lee los timers y la lista de stock de Alexa con la sesión de Amazon del navegador y envía cada cambio como evento al sistema.",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyKep2Vo8SengxLJjoDf9m7snmcTqr2JXUSSX3SjeyJkIoeYVoIEDy7bfTAjqjUM5GPDfTTut3SCbUd6EzpzAMu0Ko98iWQEw6UrdPcyWrFEy4htJ3Y3AifWC9LALf62gpnxc8LfHTe8J0I5UczlZ1+9IPT1B+x1NUHo3fhGpUve/SpUpQJNN6Hh4cmGxswchiOf191j0sbrQkG84BX6S/v0gr7pD7RcwzGC9ekcqcLCjd7RydkARs4ZmdOl+It1ulaF7MBXIuTTZXU8E6oD0Hr1BGXLLpioVroSbdD3NulLkoOOv1/+YNhNvbkLc04Drd0fAy/+OAIYNYH3A3J09lwIDAQAB",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["alarms", "storage", "cookies", "declarativeNetRequestWithHostAccess", "nativeMessaging"],
+  "host_permissions": ["https://*.amazon.com/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "action": { "default_title": "Puente Alexa – Timers", "default_popup": "diagnostico.html" },
+  "options_page": "opciones.html"
+}
