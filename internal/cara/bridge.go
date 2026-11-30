@@ -13,6 +13,7 @@ import (
 	"gato-cero-go/internal/probes"
 	"gato-cero-go/internal/proto"
 	"gato-cero-go/internal/store"
+	"gato-cero-go/internal/updater"
 )
 
 // ControllerConfig groups the startup options for the cara bridge controller.
@@ -245,6 +246,31 @@ func (c *Controller) DismissNotice(noticeID string) ActionAck {
 	return c.ack(snap)
 }
 
+// OpenNoticeLink abre en el navegador el enlace del aviso activo (solo por clic de la persona, C3).
+// El enlace sale del aviso que entregó gato-core, no del frontend, y pasa por la lista blanca.
+func (c *Controller) OpenNoticeLink(noticeID string) ActionAck {
+	c.mu.Lock()
+	snap := c.lastSnap
+	c.mu.Unlock()
+	n := snap.ActiveNotice
+	if n == nil || n.NoticeID != noticeID || !strings.HasPrefix(n.LinkURL, updater.AllowedChangelogPrefix) {
+		ack := c.ack(snap)
+		ack.Ok, ack.Message = false, "Este aviso no tiene un enlace permitido."
+		return ack
+	}
+	ack := c.ack(snap)
+	if err := openURL(n.LinkURL); err != nil {
+		ack.Ok, ack.Message = false, "No se pudo abrir el navegador."
+	}
+	return ack
+}
+
+// InstallPendingUpdate instala la actualización pendiente (1 clic de la persona).
+func (c *Controller) InstallPendingUpdate() ActionAck {
+	snap, _ := c.dispatchCara(proto.CaraCommandPayload{Action: proto.CaraCommandInstallPendingUpdate})
+	return c.ack(snap)
+}
+
 // UpdateStyle applies visual style preferences.
 func (c *Controller) UpdateStyle(in StyleInput) ActionAck {
 	p := c.lastSnap.Prefs
@@ -363,6 +389,7 @@ func BuildViewModel(snap proto.CoreSnapshot, connected, demoMode bool) ViewModel
 		vm.CornerX = *snap.Prefs.CornerX
 		vm.CornerY = *snap.Prefs.CornerY
 	}
+	vm.PendingUpdateVersion = snap.PendingUpdateVersion
 	if snap.ActiveNotice != nil {
 		vm.NoticeID = snap.ActiveNotice.NoticeID
 		if snap.ActiveNotice.IssueID != nil {
@@ -371,11 +398,16 @@ func BuildViewModel(snap proto.CoreSnapshot, connected, demoMode bool) ViewModel
 		vm.NoticeTitle = snap.ActiveNotice.Title
 		vm.NoticeBody = snap.ActiveNotice.BodyEs
 		vm.NoticeGuideSteps = snap.ActiveNotice.GuideSteps
+		vm.NoticeLinkURL = snap.ActiveNotice.LinkURL
 	}
 	if snap.PendingFishReminder != nil {
 		vm.PendingReminderID = snap.PendingFishReminder.NoticeID
 		vm.PendingReminderTitle = snap.PendingFishReminder.Title
 		vm.PendingReminderBody = snap.PendingFishReminder.BodyEs
+	}
+	if snap.ActiveIssue != nil {
+		vm.HuntingReported = snap.ActiveIssue.IssueID > 0
+		vm.HuntingSince = snap.ActiveIssue.OpenedAt
 	}
 	vm.Systems = buildSystems(snap)
 	vm.RecentEvents = buildSentRows(snap)

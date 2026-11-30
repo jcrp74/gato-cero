@@ -482,12 +482,17 @@ func RenderTrayPNG(state proto.VisualState, coat proto.CoatPalette, collar proto
 }
 
 // BubbleForState returns the speech-bubble text for a given visual state.
+// Textos decididos por JC el 30/11/2026; deben coincidir con bubbleForState de frontend/src/sprites.ts.
 func BubbleForState(state proto.VisualState) string {
 	switch state {
+	case proto.VisualStateProwling:
+		return "hmm..."
 	case proto.VisualStateHunting:
-		return "¡Cazando!"
+		return "¡Veo algo!"
 	case proto.VisualStateNeedsYou:
-		return "¡Miau!"
+		return "¡Sígueme!"
+	case proto.VisualStateFish:
+		return "¡Para ti! 🐟"
 	default:
 		return ""
 	}

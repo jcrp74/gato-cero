@@ -1,7 +1,7 @@
 // Coordinador modular de la ventana #card (408x644) — Wails v3.1.0.
 // Cumple #6587 (structs planos), #6608 (target explícito), #6619 (< 4 KB) y cero fetch externo.
 import { ActionAck, callCara, hideCurrentWindow, StyleInput, subscribePulse, ViewModel } from "./types";
-import { bubbleForState, drawCatOnCanvas, isPurringTick } from "./sprites";
+import { bubbleForState, drawCatOnCanvas, isPurringTick, huntingBubbleActive } from "./sprites";
 import { el, OverlayState, refreshReportPreview, renderOverlay } from "./overlays";
 import {
   DEMO_SCENES,
@@ -170,7 +170,7 @@ export async function mountCard(root: HTMLElement): Promise<() => void> {
     if (activeTab === "home") {
       drawCatOnCanvas(stageCatCanvas, view.visual_state, coat, collar, tick, 96);
       if (stageBubbleEl) {
-        const b = bubbleForState(view.visual_state);
+        const b = view.visual_state === "HUNTING" && !huntingBubbleActive(view, Date.now()) ? "" : bubbleForState(view.visual_state);
         stageBubbleEl.textContent = b;
         stageBubbleEl.style.display = b ? "block" : "none";
       }

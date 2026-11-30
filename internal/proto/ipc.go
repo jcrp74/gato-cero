@@ -15,8 +15,12 @@ const DefaultWorkerURL = "http://127.0.0.1:8787"
 // DefaultNodeID is the default station identifier for the local demo.
 const DefaultNodeID = "estacion-demo-1"
 
-// DefaultAgentVersion is the crate version shared across agent components.
-const DefaultAgentVersion = "0.1.0" // This would be set by build system
+// DevAgentVersion marca una compilación local: con ella no corre la actualización automática.
+const DevAgentVersion = "0.1.0"
+
+// DefaultAgentVersion es la versión del agente. La Action la fija al compilar con
+// -ldflags "-X gato-cero-go/internal/proto.DefaultAgentVersion=0.8.<run_number>".
+var DefaultAgentVersion = "0.1.0" // literal: -ldflags -X lo reemplaza
 
 // PresenceMode represents the visual presence mode for `gato-cara`.
 type PresenceMode int
@@ -373,6 +377,8 @@ type FishNotice struct {
 	GuideSteps          []string   `json:"guide_steps"`
 	CreatedAt           string     `json:"created_at"`
 	DeferredByPeakHours bool       `json:"deferred_by_peak_hours"`
+	// LinkURL es un enlace opcional (p. ej. «Qué cambió»); la cara solo lo abre con clic de la persona.
+	LinkURL string `json:"link_url,omitempty"`
 }
 
 // FishHistoryItem persiste un aviso/solución entregado para calificación diferida (TTL 30 días).
@@ -445,6 +451,8 @@ type CoreSnapshot struct {
 	HuntingOrigin          string            `json:"hunting_origin,omitempty"`
 	FishHistory            []FishHistoryItem `json:"fish_history,omitempty"`
 	PendingFishReminder    *FishHistoryItem  `json:"pending_fish_reminder,omitempty"`
+	// PendingUpdateVersion: versión nueva ya bajada y verificada que espera el horario 00:00-10:00 o 1 clic.
+	PendingUpdateVersion string `json:"pending_update_version,omitempty"`
 	// Realm y Connectors vienen de la política del realm (SyncPolicy); vacíos = genérico.
 	Realm      *RealmProfile   `json:"realm,omitempty"`
 	Connectors []ConnectorSpec `json:"connectors,omitempty"`
@@ -504,6 +512,8 @@ const (
 	CaraCommandFeedbackFish
 	CaraCommandDismissNotice
 	CaraCommandTriggerDemoScene
+	// CaraCommandInstallPendingUpdate instala la actualización pendiente (1 clic de la persona).
+	CaraCommandInstallPendingUpdate
 )
 
 // String devuelve el nombre de cable de CaraCommand.
@@ -531,6 +541,8 @@ func (cc CaraCommand) String() string {
 		return "dismiss_notice"
 	case CaraCommandTriggerDemoScene:
 		return "trigger_demo_scene"
+	case CaraCommandInstallPendingUpdate:
+		return "install_pending_update"
 	default:
 		return ""
 	}
@@ -904,6 +916,8 @@ func (cc CaraCommand) MarshalJSON() ([]byte, error) {
 		return json.Marshal("dismiss_notice")
 	case CaraCommandTriggerDemoScene:
 		return json.Marshal("trigger_demo_scene")
+	case CaraCommandInstallPendingUpdate:
+		return json.Marshal("install_pending_update")
 	default:
 		return nil, fmt.Errorf("unknown cara command: %d", cc)
 	}
@@ -939,6 +953,8 @@ func (cc *CaraCommand) UnmarshalJSON(data []byte) error {
 		*cc = CaraCommandDismissNotice
 	case "trigger_demo_scene":
 		*cc = CaraCommandTriggerDemoScene
+	case "install_pending_update":
+		*cc = CaraCommandInstallPendingUpdate
 	default:
 		return fmt.Errorf("unknown cara command: %s", s)
 	}

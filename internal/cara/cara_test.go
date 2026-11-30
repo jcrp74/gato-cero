@@ -279,3 +279,26 @@ func TestControllerUsesRealmProfileFromPolicy(t *testing.T) {
 		t.Errorf("fila 2 = %+v", vm.Systems[2])
 	}
 }
+
+func TestTextosDelGatoDecididosPorJC(t *testing.T) {
+	t.Parallel()
+	want := map[proto.VisualState]string{
+		proto.VisualStateProwling: "hmm...",
+		proto.VisualStateHunting:  "¡Veo algo!",
+		proto.VisualStateNeedsYou: "¡Sígueme!",
+		proto.VisualStateFish:     "¡Para ti! 🐟",
+	}
+	for st, w := range want {
+		if got := BubbleForState(st); got != w {
+			t.Errorf("BubbleForState(%s) = %q, want %q", st.String(), got, w)
+		}
+	}
+	snap := proto.CoreSnapshot{ActiveIssue: &proto.IssueSummary{IssueID: 0, OpenedAt: "2026-11-30T20:00:00Z"}}
+	if vm := BuildViewModel(snap, true, false); vm.HuntingReported || vm.HuntingSince != "2026-11-30T20:00:00Z" {
+		t.Errorf("sin confirmar: reported=%v since=%q", vm.HuntingReported, vm.HuntingSince)
+	}
+	snap.ActiveIssue.IssueID = 7
+	if vm := BuildViewModel(snap, true, false); !vm.HuntingReported {
+		t.Errorf("con issue 7 el reporte debe figurar como confirmado")
+	}
+}

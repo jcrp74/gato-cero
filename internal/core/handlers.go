@@ -192,6 +192,9 @@ func (s *CoreService) handleCara(cmd proto.CaraCommandPayload) proto.IpcResponse
 			s.mu.Lock()
 		}
 		return proto.IpcResponsePayload{Response: proto.IpcResponseSnapshot, Payload: snap}
+	case proto.CaraCommandInstallPendingUpdate:
+		g.installPendingUpdateByClick()
+		return proto.IpcResponsePayload{Response: proto.IpcResponseSnapshot, Payload: g.buildSnapshot()}
 	case proto.CaraCommandDismissNotice:
 		p, _ := cmd.Payload.(proto.DismissNoticePayload)
 		if g.activeNotice != nil && g.activeNotice.NoticeID == p.NoticeID {

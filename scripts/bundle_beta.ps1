@@ -1,6 +1,8 @@
 ﻿param(
     [string]$OutRoot = "bin\beta",
-    [string]$Version = "0.7.0"
+    [string]$Version = "0.7.0",
+    # Si se da, queda grabada en los binarios (proto.DefaultAgentVersion) y activa la actualización automática.
+    [string]$AgentVersion = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,6 +23,12 @@ npm --prefix frontend run typecheck
 if ($LASTEXITCODE -ne 0) { throw "Fallo frontend typecheck" }
 npm --prefix frontend run build
 if ($LASTEXITCODE -ne 0) { throw "Fallo frontend build" }
+
+$verFlag = ""
+if ($AgentVersion -ne "") {
+    if ($AgentVersion -notmatch '^\d+(\.\d+)+$') { throw "AgentVersion invalida: $AgentVersion" }
+    $verFlag = " -X gato-cero-go/internal/proto.DefaultAgentVersion=$AgentVersion"
+}
 
 $env:CGO_ENABLED = "0"
 $env:GOOS        = "windows"
@@ -47,16 +55,16 @@ try {
     }
 
     Write-Host "== [3/6] Compilando binarios Windows 11 x64 (CGO_ENABLED=0)" -ForegroundColor Cyan
-    go build -trimpath -ldflags="-s -w -H=windowsgui" -o (Join-Path $stageDir "gato-core.exe")      ./cmd/gato-core
+    go build -trimpath -ldflags="-s -w -H=windowsgui$verFlag" -o (Join-Path $stageDir "gato-core.exe")      ./cmd/gato-core
     if ($LASTEXITCODE -ne 0) { throw "Fallo build gato-core.exe" }
 
-    go build -trimpath -ldflags="-s -w"               -o (Join-Path $stageDir "gato-nm-host.exe")   ./cmd/gato-nm-host
+    go build -trimpath -ldflags="-s -w$verFlag"               -o (Join-Path $stageDir "gato-nm-host.exe")   ./cmd/gato-nm-host
     if ($LASTEXITCODE -ne 0) { throw "Fallo build gato-nm-host.exe" }
 
-    go build -trimpath -ldflags="-s -w -H=windowsgui" -o (Join-Path $stageDir "gato-cara.exe")      ./cmd/gato-cara
+    go build -trimpath -ldflags="-s -w -H=windowsgui$verFlag" -o (Join-Path $stageDir "gato-cara.exe")      ./cmd/gato-cara
     if ($LASTEXITCODE -ne 0) { throw "Fallo build gato-cara.exe" }
 
-    go build -trimpath -ldflags="-s -w -H=windowsgui" -o (Join-Path $stageDir "gato-uninstall.exe") ./cmd/gato-uninstall
+    go build -trimpath -ldflags="-s -w -H=windowsgui$verFlag" -o (Join-Path $stageDir "gato-uninstall.exe") ./cmd/gato-uninstall
     if ($LASTEXITCODE -ne 0) { throw "Fallo build gato-uninstall.exe" }
 
     $innerBins = @(
@@ -94,7 +102,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $payloadDir "manifest.json"), $payloadManifest, [Text.UTF8Encoding]::new($false))
 
     try {
-        go build -trimpath -ldflags="-s -w -H=windowsgui" -o $setupPath ./cmd/gato-setup
+        go build -trimpath -ldflags="-s -w -H=windowsgui$verFlag" -o $setupPath ./cmd/gato-setup
         if ($LASTEXITCODE -ne 0) { throw "Fallo build GatoCero-Setup.exe" }
     } finally {
         Get-ChildItem $payloadDir -File | Where-Object { $_.Name -ne "README.txt" } | Remove-Item -Force -ErrorAction SilentlyContinue

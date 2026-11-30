@@ -12,6 +12,7 @@ import (
 	"gato-cero-go/internal/proto"
 	"gato-cero-go/internal/reporter"
 	"gato-cero-go/internal/store"
+	"gato-cero-go/internal/updater"
 )
 
 // CoreService es el servicio central thread-safe de gato-core.
@@ -49,6 +50,8 @@ type coreInner struct {
 	huntingOrigin           string
 	localIngestToken        string
 	wakeCloudCh             chan struct{}
+	pendingUpdate           *updater.Staged
+	updateLauncher          InstallerLauncher
 	clock                   probes.Clock
 }
 

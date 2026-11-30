@@ -6,10 +6,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"gato-cero-go/internal/core"
 	"gato-cero-go/internal/ipc"
@@ -17,6 +19,7 @@ import (
 	"gato-cero-go/internal/proto"
 	"gato-cero-go/internal/reporter"
 	"gato-cero-go/internal/store"
+	"gato-cero-go/internal/updater"
 )
 
 func main() {
@@ -28,6 +31,7 @@ func main() {
 	var ingestPort uint
 	var sealToken string
 	var saveStation bool
+	var noAutoUpdate bool
 
 	flags := flag.NewFlagSet("gato-core", flag.ContinueOnError)
 	flags.StringVar(&cfg.PipeName, "pipe", cfg.PipeName, "Windows Named Pipe path")
@@ -38,6 +42,7 @@ func main() {
 	flags.StringVar(&cfg.TokenOverride, "token", cfg.TokenOverride, "DPAPI token override")
 	flags.StringVar(&sealToken, "seal-token", "", "Seal station token into DPAPI and save station.json, then exit")
 	flags.BoolVar(&saveStation, "save-station", false, "Save station.json (node-id, worker-url), then exit")
+	flags.BoolVar(&noAutoUpdate, "no-autoupdate", false, "Disable automatic updates")
 	flags.StringVar(&watchCara, "watch-cara", "", "Supervise and auto-relaunch gato-cara.exe")
 	flags.BoolVar(&noWatchCara, "no-watch-cara", false, "Disable gato-cara supervision")
 	flags.BoolVar(&cfg.IgnorePeakHoursDemo, "ignore-peak-hours", cfg.IgnorePeakHoursDemo, "Deliver notices immediately during peak hours")
@@ -124,7 +129,9 @@ func main() {
 		}
 	}
 
+	svc.AnnounceAppliedUpdate()
 	bgStop := svc.StartBackgroundLoop(ctx)
+	updStop := startAutoUpdate(ctx, svc, cfg.DataDir, noAutoUpdate)
 
 	var watchdog *probes.Watchdog
 	if !noWatchCara && watchCara != "" {
@@ -155,6 +162,7 @@ func main() {
 		os.Getpid(), cfg.NodeID, cfg.PipeName, cfg.WorkerURL, filepath.Base(cfg.DataDir))
 
 	<-ctx.Done()
+	updStop()
 	bgStop()
 	if watchdog != nil {
 		watchdog.Stop()
@@ -163,4 +171,25 @@ func main() {
 		_ = localIngest.Close()
 	}
 	_ = ipcSrv.Close()
+}
+
+// startAutoUpdate arma la actualización automática (no corre en compilaciones locales).
+func startAutoUpdate(ctx context.Context, svc *core.CoreService, dataDir string, disabled bool) (stop func()) {
+	if disabled || proto.DefaultAgentVersion == proto.DevAgentVersion {
+		return func() {}
+	}
+	pub, err := updater.ReleasePublicKey()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: autoupdate off: %v\n", err)
+		return func() {}
+	}
+	chk := &updater.Checker{
+		HTTP:           &http.Client{Timeout: 10 * time.Minute},
+		ManifestURL:    updater.DefaultManifestURL,
+		PublicKey:      pub,
+		CurrentVersion: proto.DefaultAgentVersion,
+		UpdatesDir:     core.UpdatesDir(dataDir),
+		MaxBytes:       updater.MaxInstallerBytes,
+	}
+	return svc.StartAutoUpdateLoop(ctx, chk, updater.ProcessLauncher{}, time.After)
 }

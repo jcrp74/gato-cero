@@ -179,6 +179,22 @@ textarea {
   pointer-events: none;
 }
 
+.corner-bubble-icon {
+  padding: 1px 5px;
+  line-height: 0;
+  border-color: #dc2626;
+}
+
+.needs-title {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.needs-line {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .corner-cta {
   position: absolute;
   bottom: 3px;

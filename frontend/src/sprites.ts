@@ -217,12 +217,32 @@ export function isPurringTick(state: VisualStateCode, tick: number): boolean {
   return idx >= 10 && idx <= 18;
 }
 
+// Textos decididos por JC el 30/11/2026; deben coincidir con BubbleForState de internal/cara/tray_icon.go.
 export function bubbleForState(state: VisualStateCode): string {
   switch (state) {
-    case "HUNTING": return "¡Cazando!";
-    case "NEEDS_YOU": return "¡Miau!";
+    case "PROWLING": return "hmm...";
+    case "HUNTING": return "¡Veo algo!";
+    case "NEEDS_YOU": return "¡Sígueme!";
+    case "FISH": return "¡Para ti! 🐟";
     default: return "";
   }
+}
+
+/** Tope del globo «¡Veo algo!» si la central no confirma el reporte (sin internet, por ejemplo). */
+export const HUNTING_BUBBLE_MAX_MS = 120_000;
+
+/**
+ * «¡Veo algo!» solo mientras se recopilan y envían los datos: desde que empieza la caza hasta que la central confirma
+ * el reporte (issue asignado) o pasan 2 minutos, lo que ocurra primero.
+ */
+export function huntingBubbleActive(
+  view: { visual_state: string; hunting_reported?: boolean; hunting_since?: string },
+  nowMs: number
+): boolean {
+  if (view.visual_state !== "HUNTING" || view.hunting_reported) return false;
+  const since = view.hunting_since ? Date.parse(view.hunting_since) : NaN;
+  if (Number.isNaN(since)) return true;
+  return nowMs - since < HUNTING_BUBBLE_MAX_MS;
 }
 
 function setPx(rgba: Uint8ClampedArray, dim: number, x: number, y: number, col: [number, number, number, number]): void {

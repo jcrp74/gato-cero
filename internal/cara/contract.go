@@ -110,12 +110,16 @@ type SimTabRow struct {
 
 // ViewModel contiene el estado completo, plano y serializable (#6587) para la UI.
 type ViewModel struct {
-	NodeLabel             string           `json:"node_label"`
-	AgentVersion          string           `json:"agent_version"`
-	CatName               string           `json:"cat_name"`
-	GlobalState           string           `json:"global_state"`
-	VisualState           string           `json:"visual_state"`
-	HuntingOrigin         string           `json:"hunting_origin"`
+	NodeLabel     string `json:"node_label"`
+	AgentVersion  string `json:"agent_version"`
+	CatName       string `json:"cat_name"`
+	GlobalState   string `json:"global_state"`
+	VisualState   string `json:"visual_state"`
+	HuntingOrigin string `json:"hunting_origin"`
+	// HuntingReported: la central ya confirmó el reporte de la falla (issue asignado). HuntingSince: inicio (ISO 8601).
+	// Con eso el globo «¡Veo algo!» dura solo mientras se recopilan y envían los datos.
+	HuntingReported       bool             `json:"hunting_reported"`
+	HuntingSince          string           `json:"hunting_since"`
 	HeadlineEs            string           `json:"headline_es"`
 	DetailEs              string           `json:"detail_es"`
 	BubbleText            string           `json:"bubble_text"`
@@ -136,6 +140,8 @@ type ViewModel struct {
 	NoticeTitle           string           `json:"notice_title"`
 	NoticeBody            string           `json:"notice_body"`
 	NoticeGuideSteps      []string         `json:"notice_guide_steps"`
+	NoticeLinkURL         string           `json:"notice_link_url"`
+	PendingUpdateVersion  string           `json:"pending_update_version"`
 	PendingReminderID     string           `json:"pending_reminder_id"`
 	PendingReminderTitle  string           `json:"pending_reminder_title"`
 	PendingReminderBody   string           `json:"pending_reminder_body"`

@@ -124,6 +124,7 @@ func (ci *coreInner) buildSnapshot() proto.CoreSnapshot {
 		HuntingOrigin:          huntingOrigin,
 		FishHistory:            ci.fishHistory,
 		PendingFishReminder:    ci.pendingFishReminder(),
+		PendingUpdateVersion:   ci.pendingUpdateVersion(),
 	}
 }
 

@@ -73,6 +73,8 @@ export interface ViewModel {
   global_state: string;
   visual_state: VisualStateCode;
   hunting_origin?: string;
+  hunting_reported?: boolean;
+  hunting_since?: string;
   headline_es: string;
   detail_es: string;
   bubble_text: string;
@@ -93,6 +95,8 @@ export interface ViewModel {
   notice_title: string;
   notice_body: string;
   notice_guide_steps: string[];
+  notice_link_url?: string;
+  pending_update_version?: string;
   pending_reminder_id?: string;
   pending_reminder_title?: string;
   pending_reminder_body?: string;

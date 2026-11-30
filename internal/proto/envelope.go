@@ -82,7 +82,7 @@ func (c *CaraCommandPayload) UnmarshalJSON(data []byte) error {
 		err error
 	)
 	switch w.Action {
-	case CaraCommandGetSnapshot:
+	case CaraCommandGetSnapshot, CaraCommandInstallPendingUpdate:
 	case CaraCommandFocusExistingTab:
 		p, err = decodeAs[CaraFocusExistingTabPayload](w.Payload)
 	case CaraCommandSnoozeNeedsHuman:

@@ -1,6 +1,13 @@
 // Ventana #corner (112x108) — Mascota arrastrable libremente por toda la pantalla a 8 fps (#6608).
 import { ActionAck, callCara, subscribePulse, ViewModel } from "./types";
-import { bubbleForState, drawCatOnCanvas, isPurringTick } from "./sprites";
+import { bubbleForState, drawCatOnCanvas, huntingBubbleActive, isPurringTick } from "./sprites";
+
+// Ícono rojo de «sin internet» para el globo (en lugar del «zZ» de dormir).
+const OFFLINE_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">' +
+  '<path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0" fill="none" stroke="#dc2626" stroke-width="2.2" stroke-linecap="round"/>' +
+  '<circle cx="12" cy="19" r="1.6" fill="#dc2626"/>' +
+  '<path d="M3 3l18 18" stroke="#dc2626" stroke-width="2.4" stroke-linecap="round"/></svg>';
 
 function effectiveDark(theme: string): boolean {
   if (theme === "dark") return true;
@@ -42,13 +49,6 @@ export async function mountCorner(root: HTMLElement): Promise<() => void> {
   bubble.style.display = "none";
   wrap.appendChild(bubble);
 
-  const ctaBtn = document.createElement("button");
-  ctaBtn.type = "button";
-  ctaBtn.className = "corner-cta";
-  ctaBtn.textContent = "¡Vamos!";
-  ctaBtn.style.display = "none";
-  wrap.appendChild(ctaBtn);
-
   wrap.appendChild(house);
   root.appendChild(wrap);
 
@@ -72,9 +72,19 @@ export async function mountCorner(root: HTMLElement): Promise<() => void> {
     const sizePx = view.cat_size === "small" ? 56 : view.cat_size === "large" ? 80 : 68;
     drawCatOnCanvas(catCanvas, view.visual_state, view.coat || "naranja", view.collar || "rojo", tick, sizePx);
 
+    // Sin internet: ícono rojo en el globo. Te necesita y Te traje algo: la explicación sale en la tarjeta, después del clic.
+    if (view.visual_state === "OFFLINE") {
+      bubble.innerHTML = OFFLINE_ICON_SVG;
+      bubble.className = "corner-bubble corner-bubble-icon";
+      bubble.title = "Sin internet";
+      bubble.style.display = "block";
+      return;
+    }
+    bubble.className = "corner-bubble";
+    bubble.removeAttribute("title");
     let text = bubbleForState(view.visual_state);
-    if (!text && view.visual_state === "FISH") {
-      text = "🐟 Te traje algo";
+    if (view.visual_state === "HUNTING" && !huntingBubbleActive(view, Date.now())) {
+      text = "";
     } else if (!text && view.visual_state === "STORE_CLOSED" && isPurringTick(view.visual_state, tick)) {
       text = "prrr… zZ";
     } else if (!text && isPurringTick(view.visual_state, tick)) {
@@ -82,8 +92,6 @@ export async function mountCorner(root: HTMLElement): Promise<() => void> {
     }
     bubble.textContent = text;
     bubble.style.display = text ? "block" : "none";
-    ctaBtn.textContent = `¡Vamos a ${view.focus_app_name || "tu app"}!`;
-    ctaBtn.style.display = view.needs_human ? "block" : "none";
   };
 
   try {
@@ -177,15 +185,6 @@ export async function mountCorner(root: HTMLElement): Promise<() => void> {
   });
   house.addEventListener("pointercancel", (ev) => {
     void endDrag(ev, true);
-  });
-
-  ctaBtn.addEventListener("click", async (ev) => {
-    ev.stopPropagation();
-    if (view?.focus_app_id) {
-      const ack = await callCara<ActionAck>("FocusExistingTab", view.focus_app_id);
-      view = ack.view;
-      syncThemeAndLayout();
-    }
   });
 
   return () => {

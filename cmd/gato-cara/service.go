@@ -139,6 +139,18 @@ func (s *CaraService) DismissNotice(noticeID string) cara.ActionAck {
 	return ack
 }
 
+// OpenNoticeLink abre el enlace «Qué cambió» del aviso activo (solo por clic).
+func (s *CaraService) OpenNoticeLink(noticeID string) cara.ActionAck {
+	return s.ctrl.OpenNoticeLink(noticeID)
+}
+
+// InstallPendingUpdate instala la actualización pendiente (1 clic).
+func (s *CaraService) InstallPendingUpdate() cara.ActionAck {
+	ack := s.ctrl.InstallPendingUpdate()
+	s.emitPulses()
+	return ack
+}
+
 // UpdateStyle aplica preferencias visuales.
 func (s *CaraService) UpdateStyle(in cara.StyleInput) cara.ActionAck {
 	ack := s.ctrl.UpdateStyle(in)

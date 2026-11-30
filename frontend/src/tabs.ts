@@ -97,15 +97,47 @@ export function renderHomeTab(tabScroll: HTMLElement, ctx: TabsContext): void {
     body.appendChild(qNote);
   }
 
+  if (view.pending_update_version) {
+    const uc = el("div", "info-card");
+    uc.append(
+      el("div", "fish-title", "Hay una actualización pendiente"),
+      el(
+        "div",
+        "headline-sub",
+        `Versión ${view.pending_update_version}. Se instala sola entre las 00:00 y las 10:00. ` +
+          "Si la instalas ahora, el gato se cierra y vuelve a abrirse en unos segundos; la vigilancia sigue igual."
+      )
+    );
+    const upB = el("button", "btn-primary", "Instalar ahora");
+    upB.type = "button";
+    upB.addEventListener("click", async () => {
+      upB.disabled = true;
+      const ack = await callCara<ActionAck>("InstallPendingUpdate");
+      ctx.applyAck(ack, "Instalando… el gato vuelve en unos segundos.");
+    });
+    uc.appendChild(upB);
+    body.appendChild(uc);
+  }
+
   if (view.has_active_notice) {
     const fc = el("div", "fish-card");
     fc.append(
-      el("div", "fish-title", `🐟 Te traje algo · ${view.notice_title}`),
+      el("div", "fish-title", `¡Para ti! 🐟 · ${view.notice_title}`),
       el("div", "fish-body", view.notice_body)
     );
     (view.notice_guide_steps || []).forEach((step, idx) => {
       fc.appendChild(el("div", "fish-step", `${idx + 1}. ${step}`));
     });
+    if (view.notice_link_url) {
+      const linkB = el("button", "btn-primary", "Ver qué cambió (abre el navegador)");
+      linkB.type = "button";
+      linkB.title = view.notice_link_url;
+      linkB.addEventListener("click", async () => {
+        const ack = await callCara<ActionAck>("OpenNoticeLink", view.notice_id);
+        ctx.applyAck(ack, "Abrimos la lista de cambios en tu navegador.");
+      });
+      fc.appendChild(linkB);
+    }
     const actions = el("div", "row-gap");
     const laterB = el("button", "btn-primary", "Lo pruebo y califico luego");
     laterB.type = "button";
@@ -168,9 +200,17 @@ export function renderHomeTab(tabScroll: HTMLElement, ctx: TabsContext): void {
   }
 
   if (view.needs_human) {
+    // JC (30/11): el gato solo dice «¡Sígueme!»; aquí, después del clic, se explica qué pasó, adónde lleva y por qué.
+    const app = view.focus_app_name || "tu app";
     const nh = el("div", "needs-human-box");
+    nh.append(
+      el("div", "needs-title", `${app} te necesita`),
+      el("div", "needs-line", `Qué pasó: ${app} cerró tu sesión y por eso dejé de ver tus pedidos.`),
+      el("div", "needs-line", `Adónde te llevo: a la pestaña de ${app} que ya tienes abierta en Chrome. No abro páginas nuevas ni toco nada.`),
+      el("div", "needs-line", `Por qué: para que vuelvas a iniciar sesión y sigan entrando los pedidos.`)
+    );
     const row = el("div", "row-gap");
-    const goBtn = el("button", "btn-danger-lg", `¡Vamos a ${view.focus_app_name || "tu pestaña"}!`);
+    const goBtn = el("button", "btn-danger-lg", `Ir a la pestaña de ${app}`);
     goBtn.type = "button";
     goBtn.style.flex = "1";
     goBtn.addEventListener("click", async () => {
@@ -185,9 +225,7 @@ export function renderHomeTab(tabScroll: HTMLElement, ctx: TabsContext): void {
       ctx.applyAck(ack, "Aviso pospuesto unos minutos.");
     });
     row.append(goBtn, snoozeBtn);
-    const hint = el("div", "headline-sub", "Solo enfoco tu pestaña ya abierta; nunca recargo ni toco portales (C3).");
-    hint.style.fontSize = "11px";
-    nh.append(row, hint);
+    nh.append(row);
     body.appendChild(nh);
   }
 

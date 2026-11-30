@@ -163,3 +163,71 @@ jobs:
               --notes $notes
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+  # Actualización automática (T-gato-autoupdate): solo en el repo público, en cada push a main.
+  # Publica la release v0.8.<run_number> marcada «latest» con GatoCero-Setup.exe y latest.json firmado.
+  # Las PCs leen releases/latest/download/latest.json. beta-latest (prerelease) sigue igual arriba.
+  autoupdate-release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'jcrp74/gato-cero'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: autoupdate-release
+      cancel-in-progress: false
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.1"
+          cache: "npm"
+          cache-dependency-path: "frontend/package-lock.json"
+
+      - name: Install wails3 CLI (v3.1.0)
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: Build installer with embedded version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "0.8.$env:GITHUB_RUN_NUMBER"
+          "AUTO_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bundle_beta.ps1 -OutRoot bin\auto -Version $version -AgentVersion $version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Sign latest.json (Ed25519)
+        shell: pwsh
+        env:
+          GATO_UPDATE_SIGNING_KEY: ${{ secrets.GATO_UPDATE_SIGNING_KEY }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "v$env:AUTO_VERSION"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/GatoCero-Setup.exe"
+          go run ./cmd/gato-release-sign -version $env:AUTO_VERSION -file bin\auto\GatoCero-Setup.exe -url $url -out bin\auto\latest.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish release v0.8.N as latest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "v$env:AUTO_VERSION"
+          $notes = "Versión $env:AUTO_VERSION (main · $($env:GITHUB_SHA.Substring(0,7))). Qué cambió: https://github.com/$env:GITHUB_REPOSITORY/blob/main/CHANGELOG.md"
+          gh release create $tag bin\auto\GatoCero-Setup.exe bin\auto\latest.json `
+            --target $env:GITHUB_SHA `
+            --title "Gato Cero $tag" `
+            --notes $notes `
+            --latest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
