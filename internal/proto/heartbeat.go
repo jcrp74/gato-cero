@@ -112,17 +112,28 @@ var commandV1Actions = map[string]bool{
 	"focus_tab": true, "reload_extension": true, "pause_app": true, "resume_app": true, "ping": true,
 }
 
+// CommandActionFocusTab es la única acción que gato-core encola hoy: enfocar una pestaña ya abierta.
+const CommandActionFocusTab = "focus_tab"
+
 // ParseCommand decodifica un CommandV1 y valida esquema y acción (lista cerrada).
 func ParseCommand(data []byte) (CommandV1, error) {
 	var c CommandV1
 	if err := json.Unmarshal(data, &c); err != nil {
 		return CommandV1{}, InvalidPayload(err.Error())
 	}
-	if c.Schema != CommandSchemaV1 {
-		return CommandV1{}, InvalidPayload(fmt.Sprintf("schema inesperado %q", c.Schema))
-	}
-	if !commandV1Actions[c.Action] {
-		return CommandV1{}, InvalidPayload(fmt.Sprintf("acción no permitida %q", c.Action))
+	if err := c.Validate(); err != nil {
+		return CommandV1{}, err
 	}
 	return c, nil
+}
+
+// Validate comprueba esquema y acción dentro de la lista cerrada.
+func (c CommandV1) Validate() error {
+	if c.Schema != CommandSchemaV1 {
+		return InvalidPayload(fmt.Sprintf("schema inesperado %q", c.Schema))
+	}
+	if !commandV1Actions[c.Action] {
+		return InvalidPayload(fmt.Sprintf("acción no permitida %q", c.Action))
+	}
+	return nil
 }

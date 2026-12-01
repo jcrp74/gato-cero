@@ -19,6 +19,12 @@ type ErrorPayload struct {
 	Message string `json:"message"`
 }
 
+// ExtCommandsPayload es el contenido de IpcResponse::Commands: órdenes gato-cmd-v1
+// que gato-nm-host escribe a la extensión por el puerto persistente.
+type ExtCommandsPayload struct {
+	Commands []CommandV1 `json:"commands"`
+}
+
 // MarshalJSON implementa json.Marshaler: {"cmd": ..., "payload": ...}.
 func (c ControlCommandPayload) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
@@ -192,6 +198,8 @@ func (n *NmPayloadEnvelope) UnmarshalJSON(data []byte) error {
 		p, err = decodeAs[PortalStoreClosedPayload](w.Payload)
 	case NmPayloadCommandResult:
 		p, err = decodeAs[CommandResultPayload](w.Payload)
+	case NmPayloadTakeCommands:
+		// Sin payload.
 	default:
 		return fmt.Errorf("unknown nm payload: %d", w.Event)
 	}
@@ -235,6 +243,8 @@ func (nm NmMessage) MarshalJSON() ([]byte, error) {
 		if nm.CommandResult != nil {
 			inner = *nm.CommandResult
 		}
+	case NmPayloadTakeCommands:
+		// Sin payload.
 	default:
 		return nil, fmt.Errorf("unknown nm payload: %d", nm.Payload)
 	}
@@ -360,6 +370,8 @@ func (r *IpcResponsePayload) UnmarshalJSON(data []byte) error {
 		if hasPayload {
 			p, err = decodeAs[ErrorPayload](w.Payload)
 		}
+	case IpcResponseCommands:
+		p, err = decodeAs[ExtCommandsPayload](w.Payload)
 	default:
 		return fmt.Errorf("proto: tipo de IpcResponse desconocido %d", w.Type)
 	}

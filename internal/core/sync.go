@@ -193,6 +193,7 @@ func (s *CoreService) RunPeriodicTick() {
 		_ = s.inner.engine.Process(nowMs, proto.Signal{Kind: proto.SignalKindQuietHoursStatus, QuietHoursStatus: &proto.SignalQuietHoursStatus{Active: quiet}})
 	}
 	s.inner.promoteReadyNotices()
+	s.inner.sweepExtCmds(nowMs)
 }
 
 // StartBackgroundLoop inicia el reloj local rápido (1 s, costo $0) y el pulso a la nube (60 s por defecto + wake inmediato).

@@ -6,6 +6,7 @@ package nmhost
 
 import (
 	"strings"
+	"time"
 
 	"gato-cero-go/internal/proto"
 )
@@ -16,6 +17,8 @@ const (
 	MaxNMMessageBytes = 1024 * 1024
 	// DefaultChromeProfile es el perfil por defecto cuando no se especifica GATO_CHROME_PROFILE ni --profile.
 	DefaultChromeProfile = "Default"
+	// DefaultCommandPollInterval: consulta de órdenes gato-cmd-v1 mientras el puerto siga abierto.
+	DefaultCommandPollInterval = time.Second
 )
 
 // ForwardFunc envía una solicitud IPC tipada hacia gato-core y devuelve su respuesta.

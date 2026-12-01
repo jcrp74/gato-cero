@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Constantes públicas de identidad e instalación HKCU.
@@ -87,6 +88,31 @@ type InstallConfig struct {
 	DesktopShortcut   bool
 	NoLaunch          bool
 	SkipWebView2Check bool
+	// RetryWait espera entre reintentos de escritura (time.Sleep si es nil; las pruebas lo inyectan).
+	RetryWait func(time.Duration)
+}
+
+// gatoProcesses se cierran en este orden: primero gato-core, que es quien vigila y relanza a gato-cara;
+// si se cerrara gato-cara primero, gato-core lo volvería a abrir y su .exe quedaría en uso.
+var gatoProcesses = []string{"gato-core", "gato-cara", "gato-nm-host"}
+
+// Reintentos al reemplazar un binario: taskkill vuelve antes de que Windows suelte el .exe.
+const (
+	binaryWriteAttempts   = 10
+	binaryWriteRetryDelay = 500 * time.Millisecond
+)
+
+// writeBinaryWithRetry reemplaza un binario; si está en uso, vuelve a cerrar los procesos y reintenta.
+func writeBinaryWithRetry(dst string, data []byte, ops OSOps, wait func(time.Duration)) error {
+	var err error
+	for attempt := 0; attempt < binaryWriteAttempts; attempt++ {
+		if err = writeFileAtomic(dst, data, 0o600); err == nil {
+			return nil
+		}
+		_ = ops.StopRunningProcesses(gatoProcesses)
+		wait(binaryWriteRetryDelay)
+	}
+	return err
 }
 
 // InstallResult resume el resultado de una instalación exitosa.
@@ -150,7 +176,7 @@ func Install(payload fs.FS, cfg InstallConfig, ops OSOps) (*InstallResult, error
 			return nil, err
 		}
 	}
-	if err := ops.StopRunningProcesses([]string{"gato-cara", "gato-core", "gato-nm-host"}); err != nil {
+	if err := ops.StopRunningProcesses(gatoProcesses); err != nil {
 		return nil, fmt.Errorf("installer: detener procesos previos: %w", err)
 	}
 
@@ -170,6 +196,11 @@ func Install(payload fs.FS, cfg InstallConfig, ops OSOps) (*InstallResult, error
 		return nil, fmt.Errorf("installer: crear directorio de datos %s: %w", cfg.DataDir, err)
 	}
 
+	retryWait := cfg.RetryWait
+	if retryWait == nil {
+		retryWait = time.Sleep
+	}
+
 	existingIDs := readExistingManifestIDs(filepath.Join(cfg.InstallDir, NativeHostName+".json"))
 
 	var totalBytes uint64
@@ -187,7 +218,7 @@ func Install(payload fs.FS, cfg InstallConfig, ops OSOps) (*InstallResult, error
 		if !strings.EqualFold(actualHash, expectedHash) {
 			return nil, fmt.Errorf("installer: verificación SHA-256 falló en %s (esperado %s, obtenido %s)", binName, expectedHash, actualHash)
 		}
-		if err := writeFileAtomic(filepath.Join(cfg.InstallDir, binName), data, 0o600); err != nil {
+		if err := writeBinaryWithRetry(filepath.Join(cfg.InstallDir, binName), data, ops, retryWait); err != nil {
 			return nil, fmt.Errorf("installer: escribir %s: %w", binName, err)
 		}
 		totalBytes += uint64(len(data))
@@ -322,7 +353,7 @@ func Uninstall(cfg UninstallConfig, ops OSOps) error {
 		}
 	}
 
-	_ = ops.StopRunningProcesses([]string{"gato-cara", "gato-core", "gato-nm-host"})
+	_ = ops.StopRunningProcesses(gatoProcesses)
 	if err := ops.UnregisterAll(); err != nil {
 		return err
 	}

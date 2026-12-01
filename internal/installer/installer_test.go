@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 type fakeOSOps struct {
@@ -240,5 +241,73 @@ func TestInstallAndUninstall_EndToEnd(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dataDir, "prefs.json")); err != nil {
 		t.Fatalf("DataDir debía preservarse cuando PurgeData=false")
+	}
+}
+
+// busyOSOps simula que gato-cara.exe sigue en uso (un directorio con ese nombre impide el rename)
+// hasta el segundo cierre de procesos, como cuando taskkill vuelve antes de que Windows suelte el .exe.
+type busyOSOps struct {
+	fakeOSOps
+	busyPath string
+	stops    int
+}
+
+func (b *busyOSOps) StopRunningProcesses(names []string) error {
+	b.stops++
+	if b.stops >= 2 {
+		_ = os.RemoveAll(b.busyPath)
+	}
+	return b.fakeOSOps.StopRunningProcesses(names)
+}
+
+func TestInstallStopsCoreFirstAndRetriesBusyBinary(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	installDir := filepath.Join(root, "Local", "Programs", "GatoCero")
+	busy := filepath.Join(installDir, "gato-cara.exe", "en-uso")
+	if err := os.MkdirAll(busy, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	ops := &busyOSOps{busyPath: filepath.Join(installDir, "gato-cara.exe")}
+	waits := 0
+	_, err := Install(buildTestPayloadFS(t, false), InstallConfig{
+		InstallDir:   installDir,
+		DataDir:      filepath.Join(root, "Local", "GatoCero"),
+		LocalAppData: filepath.Join(root, "Local"),
+		AppData:      filepath.Join(root, "Roaming"),
+		RetryWait:    func(time.Duration) { waits++ },
+	}, ops)
+	if err != nil {
+		t.Fatalf("Install debía reintentar y terminar: %v", err)
+	}
+	if len(ops.stopped) == 0 || ops.stopped[0] != "gato-core" {
+		t.Fatalf("gato-core debe cerrarse primero (vigila y relanza a gato-cara): %v", ops.stopped)
+	}
+	if waits == 0 || ops.launchedCore == "" {
+		t.Fatalf("esperaba reintento y relanzar gato-core: waits=%d core=%q", waits, ops.launchedCore)
+	}
+	if info, err := os.Stat(filepath.Join(installDir, "gato-cara.exe")); err != nil || info.IsDir() {
+		t.Fatalf("gato-cara.exe no quedó reemplazado: %v", err)
+	}
+}
+
+func TestInstallGivesUpWhenBinaryStaysBusy(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	installDir := filepath.Join(root, "Local", "Programs", "GatoCero")
+	if err := os.MkdirAll(filepath.Join(installDir, "gato-cara.exe", "en-uso"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	ops := &fakeOSOps{}
+	waits := 0
+	_, err := Install(buildTestPayloadFS(t, false), InstallConfig{
+		InstallDir:   installDir,
+		DataDir:      filepath.Join(root, "Local", "GatoCero"),
+		LocalAppData: filepath.Join(root, "Local"),
+		AppData:      filepath.Join(root, "Roaming"),
+		RetryWait:    func(time.Duration) { waits++ },
+	}, ops)
+	if err == nil || waits != binaryWriteAttempts || ops.launchedCore != "" {
+		t.Fatalf("esperaba error tras %d reintentos: err=%v waits=%d", binaryWriteAttempts, err, waits)
 	}
 }

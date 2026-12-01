@@ -698,6 +698,9 @@ const (
 	NmPayloadTabOrphaned
 	NmPayloadPortalStoreClosed
 	NmPayloadCommandResult
+	// NmPayloadTakeCommands: gato-nm-host (con puerto persistente abierto) toma las órdenes
+	// gato-cmd-v1 pendientes para la extensión. Sin payload; se entregan una sola vez.
+	NmPayloadTakeCommands
 )
 
 // String devuelve el nombre de cable de NmPayload.
@@ -717,6 +720,8 @@ func (np NmPayload) String() string {
 		return "portal_store_closed"
 	case NmPayloadCommandResult:
 		return "command_result"
+	case NmPayloadTakeCommands:
+		return "take_commands"
 	default:
 		return ""
 	}
@@ -767,7 +772,10 @@ type PortalStoreClosedPayload struct {
 }
 
 // CommandResultPayload represents the payload for CommandResult command.
+// CmdID es opcional (vacío = resultado sin orden asociada, formato anterior): enlaza el
+// resultado con el cmd_id del CommandV1 que la extensión ejecutó.
 type CommandResultPayload struct {
+	CmdID  string  `json:"cmd_id,omitempty"`
 	Ok     bool    `json:"ok"`
 	Detail *string `json:"detail,omitempty"`
 }
@@ -865,6 +873,8 @@ const (
 	IpcResponseDiag
 	IpcResponseAck
 	IpcResponseError
+	// IpcResponseCommands responde a NmPayloadTakeCommands con las órdenes gato-cmd-v1 pendientes.
+	IpcResponseCommands
 )
 
 // String devuelve el nombre de cable de IpcResponse.
@@ -880,6 +890,8 @@ func (ir IpcResponse) String() string {
 		return "ack"
 	case IpcResponseError:
 		return "error"
+	case IpcResponseCommands:
+		return "commands"
 	default:
 		return ""
 	}
@@ -1026,6 +1038,8 @@ func (np NmPayload) MarshalJSON() ([]byte, error) {
 		return json.Marshal("portal_store_closed")
 	case NmPayloadCommandResult:
 		return json.Marshal("command_result")
+	case NmPayloadTakeCommands:
+		return json.Marshal("take_commands")
 	default:
 		return nil, fmt.Errorf("unknown nm payload: %d", np)
 	}
@@ -1053,6 +1067,8 @@ func (np *NmPayload) UnmarshalJSON(data []byte) error {
 		*np = NmPayloadPortalStoreClosed
 	case "command_result":
 		*np = NmPayloadCommandResult
+	case "take_commands":
+		*np = NmPayloadTakeCommands
 	default:
 		return fmt.Errorf("unknown nm payload: %s", s)
 	}

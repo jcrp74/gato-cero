@@ -87,8 +87,15 @@ func main() {
 		return resp
 	}
 
-	// Ejecutar puente stdio.
-	processed, err := nmhost.RunStdioBridge(os.Stdin, os.Stdout, extID, profile, forward)
+	// Ejecutar puente stdio. Con puerto persistente (connectNative) consulta órdenes cada ~1 s;
+	// con sendNativeMessage (1 frame y EOF) se comporta igual que antes.
+	opts := nmhost.BridgeOptions{
+		CommandPollInterval: nmhost.DefaultCommandPollInterval,
+		Logf: func(format string, args ...any) {
+			fmt.Fprintf(os.Stderr, "[gato-nm-host] "+format+"\n", args...)
+		},
+	}
+	processed, err := nmhost.RunStdioBridgeWithOptions(os.Stdin, os.Stdout, extID, profile, forward, opts)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[gato-nm-host] bridge error: %v\n", err)
 		os.Exit(1)

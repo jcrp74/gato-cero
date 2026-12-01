@@ -209,12 +209,25 @@ func TestC3FocusExistingTabZeroNavigations(t *testing.T) {
 	if snap.LastFocusToast == nil {
 		t.Fatal("focus toast must be set")
 	}
-	toast := *snap.LastFocusToast
+	// Al encolar todavía no se sabe si funcionó: el toast no promete nada.
+	if toast := *snap.LastFocusToast; !strings.Contains(toast, "Buscando tu pestaña de PedidosYa") {
+		t.Errorf("toast al encolar debe decir 'Buscando tu pestaña de PedidosYa', got %q", toast)
+	}
+	// La extensión toma la orden y confirma: recién ahí «¡Vamos a PedidosYa!».
+	cmds := takeCmds(t, svc)
+	if len(cmds) != 1 {
+		t.Fatalf("se esperaba 1 orden focus_tab, hubo %d", len(cmds))
+	}
+	sendResult(t, svc, cmds[0].CmdID, true)
+	toast := focusToast(t, svc)
 	if !strings.Contains(toast, "¡Vamos a PedidosYa!") {
 		t.Errorf("toast must contain '¡Vamos a PedidosYa!', got %q", toast)
 	}
 	if !strings.Contains(toast, "yo no toco nada") {
 		t.Errorf("toast must contain 'yo no toco nada', got %q", toast)
+	}
+	if n := svc.Snapshot().PortalNavigationsCount; n != 0 {
+		t.Errorf("expected 0 navigations after real focus, got %d", n)
 	}
 	pyTab := findSimTab(snap.SimTabs, "pedidosya")
 	if pyTab == nil {

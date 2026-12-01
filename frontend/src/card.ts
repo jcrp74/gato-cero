@@ -356,6 +356,8 @@ export async function mountCard(root: HTMLElement): Promise<() => void> {
         fresh.store_closed_today !== view.store_closed_today ||
         fresh.paused_connectors_count !== view.paused_connectors_count ||
         fresh.has_active_notice !== view.has_active_notice ||
+        fresh.notice_id !== view.notice_id ||
+        fresh.pending_update_version !== view.pending_update_version ||
         fresh.deferred_notices_count !== view.deferred_notices_count ||
         fresh.quiet_hours_active !== view.quiet_hours_active ||
         fresh.presence_mode !== view.presence_mode ||

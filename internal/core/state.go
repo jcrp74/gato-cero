@@ -36,6 +36,8 @@ type coreInner struct {
 	clockOffsetMs           uint64
 	simTabs                 []proto.SimTab
 	lastFocusToast          *string
+	extCmds                 map[string]*extCmd
+	focusToastCmdID         string
 	activeNotice            *proto.FishNotice
 	activeIssue             *proto.IssueSummary
 	snoozeUntilMs           *uint64

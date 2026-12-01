@@ -35,6 +35,7 @@ func (s *CoreService) handleCara(cmd proto.CaraCommandPayload) proto.IpcResponse
 	nowMs := g.nowMs()
 	switch cmd.Action {
 	case proto.CaraCommandGetSnapshot:
+		g.sweepExtCmds(nowMs)
 		return proto.IpcResponsePayload{Response: proto.IpcResponseSnapshot, Payload: g.buildSnapshot()}
 	case proto.CaraCommandFocusExistingTab:
 		p, _ := cmd.Payload.(proto.CaraFocusExistingTabPayload)
@@ -49,7 +50,9 @@ func (s *CoreService) handleCara(cmd proto.CaraCommandPayload) proto.IpcResponse
 			}
 		}
 		if found {
-			g.lastFocusToast = ptrOf("¡Vamos a " + AppDisplayNameFor(g.policy, norm) + "! Solo enfoco tu pestaña; yo no toco nada.")
+			// La pestaña simulada (demo/escenas) se marca arriba; la real la enfoca la extensión
+			// cuando gato-nm-host toma esta orden. El toast dice «Buscando…» hasta saber el resultado.
+			g.enqueueFocusTab(norm, nowMs)
 		} else {
 			g.lastFocusToast = ptrOf("No encontré una pestaña de " + AppDisplayNameFor(g.policy, norm) + "; no abro portales por seguridad.")
 		}
@@ -300,7 +303,16 @@ func (s *CoreService) handleNm(msg proto.NmMessage) proto.IpcResponsePayload {
 		if cr.Detail != nil {
 			detail = *cr.Detail
 		}
-		return proto.IpcResponsePayload{Response: proto.IpcResponseAck, Payload: proto.AckPayload{Message: fmt.Sprintf("nm command_result ok=%v detail=%s", cr.Ok, detail)}}
+		known := ""
+		if cr.CmdID != "" {
+			known = " cmd_id=" + cr.CmdID
+			if !g.applyCommandResult(*cr) {
+				known += " (desconocida o vencida)"
+			}
+		}
+		return proto.IpcResponsePayload{Response: proto.IpcResponseAck, Payload: proto.AckPayload{Message: fmt.Sprintf("nm command_result ok=%v detail=%s%s", cr.Ok, detail, known)}}
+	case proto.NmPayloadTakeCommands:
+		return proto.IpcResponsePayload{Response: proto.IpcResponseCommands, Payload: proto.ExtCommandsPayload{Commands: g.takeExtCmds(nowMs)}}
 	}
 	if out.EmittedIncident != nil || out.StateChanged {
 		g.recordEvent(nowMs, proto.EventSourceProactiveWatchdog, out.EmittedIncident, summary)
@@ -443,7 +455,11 @@ func (s *CoreService) HandleEndpointHeartbeat(hb reporter.LocalEndpointHeartbeat
 }
 
 // HandleNmMessage implementa reporter.LocalIngestHandler para POST /local/v1/nm.
+// Las órdenes para la extensión solo se toman por el pipe IPC (gato-nm-host), nunca por HTTP.
 func (s *CoreService) HandleNmMessage(msg proto.NmMessage) proto.IpcResponsePayload {
+	if msg.Payload == proto.NmPayloadTakeCommands {
+		return proto.IpcResponsePayload{Response: proto.IpcResponseError, Payload: proto.ErrorPayload{Code: "BAD_PAYLOAD", Message: "take_commands solo por el pipe de gato-nm-host"}}
+	}
 	return s.handleNm(msg)
 }
 

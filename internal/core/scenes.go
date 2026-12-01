@@ -14,6 +14,7 @@ func (g *coreInner) runDemoScene(scene proto.DemoScene) {
 	if scene != proto.DemoSceneHealthyReset && scene != proto.DemoSceneDeployVerifiedFish {
 		g.activeNotice = nil
 		g.lastFocusToast = nil
+		g.focusToastCmdID = ""
 		if scene != proto.DemoSceneNetworkFlapLong5m {
 			g.simulatedOffline = false
 			_ = g.engine.Process(nowMs, proto.Signal{Kind: proto.SignalKindNetworkStatus, NetworkStatus: &proto.SignalNetworkStatus{Online: true}})
@@ -37,6 +38,7 @@ func (g *coreInner) runDemoScene(scene proto.DemoScene) {
 		g.activeNotice = nil
 		g.activeIssue = nil
 		g.lastFocusToast = nil
+		g.focusToastCmdID = ""
 		g.snoozeUntilMs = nil
 		g.resetSimTabs()
 		_ = g.engine.Process(nowMs, proto.Signal{Kind: proto.SignalKindReset})

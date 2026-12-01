@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
+	"time"
 
 	"gato-cero-go/internal/proto"
 )
@@ -253,9 +255,71 @@ func TranslateChromeJSON(raw []byte, defaultExtID, defaultProfile string) ([]pro
 	return nil, fmt.Errorf("nmhost: payload is neither heartbeat, NmMessage, nor NmPayloadEnvelope")
 }
 
-// RunStdioBridge ejecuta el bucle de puente stdio de Native Messaging hasta EOF.
-// Por cada frame traduce, envía las solicitudes a forward en orden, y escribe la respuesta.
+// BridgeOptions configura el puente stdio.
+type BridgeOptions struct {
+	// CommandPollInterval: cada cuánto, mientras stdin siga abierto, se piden al núcleo las órdenes
+	// gato-cmd-v1 pendientes para la extensión. 0 = nunca (modo de un solo mensaje puro).
+	CommandPollInterval time.Duration
+	// Logf (opcional) recibe avisos de la consulta de órdenes; solo se llama al cambiar de estado.
+	Logf func(format string, args ...any)
+}
+
+// syncFrameWriter serializa las escrituras de frames: responden a latidos y escriben órdenes
+// dos goroutines distintas, y un frame nunca debe intercalarse con otro.
+type syncFrameWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (sw *syncFrameWriter) write(payload []byte) error {
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	return WriteFrame(sw.w, payload)
+}
+
+// RunStdioBridge ejecuta el bucle de puente stdio de Native Messaging hasta EOF, sin consultar órdenes.
 func RunStdioBridge(r io.Reader, w io.Writer, extID, profile string, forward ForwardFunc) (int, error) {
+	return RunStdioBridgeWithOptions(r, w, extID, profile, forward, BridgeOptions{})
+}
+
+// RunStdioBridgeWithOptions ejecuta el puente hasta EOF. Por cada frame traduce, envía las
+// solicitudes a forward en orden y escribe la respuesta (igual que siempre).
+//
+// Con CommandPollInterval > 0, tras responder el primer frame arranca una consulta periódica
+// al núcleo (NmPayloadTakeCommands) y escribe cada orden como frame gato-cmd-v1 propio. La
+// primera consulta ocurre un intervalo después de esa primera respuesta: en modo de un solo
+// mensaje (sendNativeMessage) Chrome cierra stdin antes, así que nunca se toma una orden que
+// nadie leería. Al llegar EOF la consulta se detiene.
+func RunStdioBridgeWithOptions(r io.Reader, w io.Writer, extID, profile string, forward ForwardFunc, opts BridgeOptions) (int, error) {
+	out := &syncFrameWriter{w: w}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	defer func() {
+		close(stop)
+		wg.Wait()
+	}()
+
+	var identMu sync.Mutex
+	identExt, identProfile := extID, profile
+	ident := func() (string, string) {
+		identMu.Lock()
+		defer identMu.Unlock()
+		return identExt, identProfile
+	}
+	var pollOnce sync.Once
+	startPoll := func() {
+		if opts.CommandPollInterval <= 0 {
+			return
+		}
+		pollOnce.Do(func() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				pollCommands(stop, out, ident, forward, opts)
+			}()
+		})
+	}
+
 	processed := 0
 	for {
 		raw, err := ReadFrame(r)
@@ -279,11 +343,21 @@ func RunStdioBridge(r io.Reader, w io.Writer, extID, profile string, forward For
 			if encErr != nil {
 				return processed, encErr
 			}
-			if wErr := WriteFrame(w, encoded); wErr != nil {
+			if wErr := out.write(encoded); wErr != nil {
 				return processed, wErr
 			}
 			processed++
+			startPoll()
 			continue
+		}
+
+		// La consulta de órdenes usa la misma identidad (extensión + perfil) que el último frame.
+		if len(requests) > 0 {
+			if m, ok := requests[0].Payload.(proto.NmMessage); ok {
+				identMu.Lock()
+				identExt, identProfile = m.ExtensionID, m.ChromeProfile
+				identMu.Unlock()
+			}
 		}
 
 		// Enviar todas las solicitudes en orden; conservar la primera de error o la última respuesta.
@@ -306,9 +380,69 @@ func RunStdioBridge(r io.Reader, w io.Writer, extID, profile string, forward For
 		if encErr != nil {
 			return processed, encErr
 		}
-		if wErr := WriteFrame(w, encoded); wErr != nil {
+		if wErr := out.write(encoded); wErr != nil {
 			return processed, wErr
 		}
 		processed++
+		startPoll()
+	}
+}
+
+// pollCommands pide al núcleo las órdenes pendientes cada intervalo hasta que se cierre stop.
+func pollCommands(stop <-chan struct{}, out *syncFrameWriter, ident func() (string, string), forward ForwardFunc, opts BridgeOptions) {
+	logf := opts.Logf
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	ticker := time.NewTicker(opts.CommandPollInterval)
+	defer ticker.Stop()
+	failing := false
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		ext, prof := ident()
+		resp := forward(proto.IpcRequestPayload{
+			RequestType: proto.IpcRequestNm,
+			Payload: proto.NmMessage{
+				ExtensionID:   ext,
+				ChromeProfile: prof,
+				Payload:       proto.NmPayloadTakeCommands,
+			},
+		})
+		payload, ok := resp.Payload.(proto.ExtCommandsPayload)
+		if resp.Response != proto.IpcResponseCommands || !ok {
+			if !failing {
+				failing = true
+				logf("take_commands sin órdenes: respuesta %s %+v", resp.Response, resp.Payload)
+			}
+			continue
+		}
+		if failing {
+			failing = false
+			logf("take_commands de nuevo disponible")
+		}
+		for _, c := range payload.Commands {
+			if err := c.Validate(); err != nil {
+				logf("orden descartada (%s): %v", c.CmdID, err)
+				continue
+			}
+			encoded, err := json.Marshal(c)
+			if err != nil {
+				logf("orden %s no serializable: %v", c.CmdID, err)
+				continue
+			}
+			if err := out.write(encoded); err != nil {
+				logf("no se pudo escribir la orden %s: %v", c.CmdID, err)
+				return
+			}
+		}
 	}
 }

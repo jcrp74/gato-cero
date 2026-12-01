@@ -3,7 +3,11 @@ package nmhost
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
+	"sync"
 	"testing"
+	"time"
 
 	"gato-cero-go/internal/proto"
 )
@@ -329,5 +333,131 @@ func TestTranslateChromeJSON_Invalid(t *testing.T) {
 	_, err := TranslateChromeJSON(invalidJSON, "default_ext", "default_profile")
 	if err == nil {
 		t.Errorf("TranslateChromeJSON() error = nil, want error")
+	}
+}
+
+// fakeCore simula gato-core: responde latidos con Ack y entrega la orden una sola vez.
+type fakeCore struct {
+	mu    sync.Mutex
+	cmds  []proto.CommandV1
+	takes int
+	seen  []proto.NmMessage
+}
+
+func (f *fakeCore) forward(req proto.IpcRequestPayload) proto.IpcResponsePayload {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m, _ := req.Payload.(proto.NmMessage)
+	if m.Payload == proto.NmPayloadTakeCommands {
+		f.takes++
+		f.seen = append(f.seen, m)
+		out := f.cmds
+		f.cmds = nil
+		if out == nil {
+			out = []proto.CommandV1{}
+		}
+		return proto.IpcResponsePayload{Response: proto.IpcResponseCommands, Payload: proto.ExtCommandsPayload{Commands: out}}
+	}
+	return proto.IpcResponsePayload{Response: proto.IpcResponseAck, Payload: proto.AckPayload{Message: "ok"}}
+}
+
+func (f *fakeCore) takeCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.takes
+}
+
+const persistentHeartbeat = `{"schema":"gato-heartbeat-v1","ts":1732627200000,"extension_id":"ext123","extension_version":"1.0.0","profile_hint":"Caja-1","apps":[]}`
+
+// Puerto persistente: tras el latido, el puente pide órdenes y escribe el frame gato-cmd-v1.
+func TestRunStdioBridgePersistentWritesCommand(t *testing.T) {
+	t.Parallel()
+	core := &fakeCore{cmds: []proto.CommandV1{{Schema: proto.CommandSchemaV1, CmdID: "cmd-01", Action: "focus_tab", AppID: "rappi"}}}
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	type result struct {
+		n   int
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		n, err := RunStdioBridgeWithOptions(inR, outW, "default_ext", "default_profile", core.forward, BridgeOptions{CommandPollInterval: 10 * time.Millisecond})
+		_ = outW.Close()
+		done <- result{n, err}
+	}()
+
+	go func() { _ = WriteFrame(inW, []byte(persistentHeartbeat)) }()
+
+	// 1) Respuesta al latido, como siempre.
+	first, err := ReadFrame(outR)
+	if err != nil {
+		t.Fatalf("leyendo respuesta al latido: %v", err)
+	}
+	var resp proto.IpcResponsePayload
+	if err := json.Unmarshal(first, &resp); err != nil || resp.Response != proto.IpcResponseAck {
+		t.Fatalf("respuesta al latido = %s (err %v)", first, err)
+	}
+
+	// 2) La orden, como frame propio gato-cmd-v1.
+	second, err := ReadFrame(outR)
+	if err != nil {
+		t.Fatalf("leyendo frame de orden: %v", err)
+	}
+	want := `{"schema":"gato-cmd-v1","cmd_id":"cmd-01","action":"focus_tab","app_id":"rappi"}`
+	if string(second) != want {
+		t.Errorf("frame de orden =\n%s\nwant\n%s", second, want)
+	}
+
+	// 3) Cerrar stdin termina el puente sin error.
+	_ = inW.Close()
+	go func() { _, _ = io.Copy(io.Discard, outR) }()
+	select {
+	case r := <-done:
+		if r.err != nil || r.n != 1 {
+			t.Errorf("RunStdioBridgeWithOptions = (%d, %v), want (1, nil)", r.n, r.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("el puente no terminó tras EOF")
+	}
+
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	if len(core.seen) == 0 {
+		t.Fatal("no hubo take_commands")
+	}
+	if m := core.seen[0]; m.ExtensionID != "ext123" || m.ChromeProfile != "Caja-1" {
+		t.Errorf("take_commands debe usar la identidad del latido, got ext=%q profile=%q", m.ExtensionID, m.ChromeProfile)
+	}
+}
+
+// Modo de un solo mensaje (sendNativeMessage): 1 frame, EOF, una sola respuesta y cero consultas.
+func TestRunStdioBridgeSingleFrameUnchanged(t *testing.T) {
+	t.Parallel()
+	core := &fakeCore{cmds: []proto.CommandV1{{Schema: proto.CommandSchemaV1, CmdID: "cmd-02", Action: "focus_tab", AppID: "pedidosya"}}}
+	var inBuf, outBuf bytes.Buffer
+	if err := WriteFrame(&inBuf, []byte(persistentHeartbeat)); err != nil {
+		t.Fatal(err)
+	}
+	n, err := RunStdioBridgeWithOptions(&inBuf, &outBuf, "default_ext", "default_profile", core.forward, BridgeOptions{CommandPollInterval: 50 * time.Millisecond})
+	if err != nil || n != 1 {
+		t.Fatalf("RunStdioBridgeWithOptions = (%d, %v), want (1, nil)", n, err)
+	}
+	frame, err := ReadFrame(&outBuf)
+	if err != nil {
+		t.Fatalf("ReadFrame: %v", err)
+	}
+	var resp proto.IpcResponsePayload
+	if err := json.Unmarshal(frame, &resp); err != nil || resp.Response != proto.IpcResponseAck {
+		t.Fatalf("respuesta = %s (err %v)", frame, err)
+	}
+	if _, err := ReadFrame(&outBuf); !errors.Is(err, io.EOF) {
+		t.Errorf("en modo de un solo mensaje debe haber exactamente 1 frame de salida; err=%v", err)
+	}
+	if k := core.takeCount(); k != 0 {
+		t.Errorf("en modo de un solo mensaje no se consultan órdenes; hubo %d", k)
+	}
+	if len(core.cmds) != 1 {
+		t.Errorf("la orden pendiente no debe consumirse en modo de un solo mensaje")
 	}
 }

@@ -111,12 +111,16 @@ func main() {
 		AlwaysOnTop:                true,
 		DisableResize:              true,
 		DefaultContextMenuDisabled: true,
-		BackgroundType:             application.BackgroundTypeTranslucent,
-		BackgroundColour:           application.NewRGBA(0, 0, 0, 0),
-		InitialPosition:            application.WindowXY,
-		X:                          cx,
-		Y:                          cy,
-		Hidden:                     initialView.PresenceMode != "desktop_mascot",
+		// Transparent, no Translucent: Translucent pide a Windows un fondo de vidrio
+		// (en Windows 10, ACCENT_ENABLE_BLURBEHIND; en 11, Mica/Acrylic) y la casita
+		// «Invisible» se veía como un mosaico opaco. Transparent no pone fondo y la ventana
+		// sigue recibiendo sus clics (dejarlos pasar está prohibido en WAILS_V3_RULES.md).
+		BackgroundType:   application.BackgroundTypeTransparent,
+		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+		InitialPosition:  application.WindowXY,
+		X:                cx,
+		Y:                cy,
+		Hidden:           initialView.PresenceMode != "desktop_mascot",
 		Windows: application.WindowsWindow{
 			HiddenOnTaskbar:                   true,
 			DisableFramelessWindowDecorations: true,
