@@ -132,7 +132,7 @@ Gato Cero se publica bajo la **[PolyForm Noncommercial License 1.0.0](LICENSE)**
 ### Personas y agentes detrás del proyecto
 - **Equipo humano:** **JC**, **Renato** (`@renato97mac`) y **María**.
 - **Agentes colaboradores de ingeniería:** **Claude** y **Antigravity (Gemini)**, trabajando bajo reglas de higiene de contexto, contratos explícitos y verificación continua.
-- **Soporte felino (`Nivel -1`):** supervisado por el Consejo de Desarrollo Activo (**Panza**, **Henrietta** y **Nikita**) en memoria de la Guardia Histórica (**Beba, Minina, Benito, Huesitos, Moncho, Ariana, Francesco y Nbome**).
+- **Soporte felino (`Nivel -1`):** supervisado por el Consejo de Desarrollo Activo (**Panza**, **Morena**, **Henrietta** y **Nikita**) en memoria de la Guardia Histórica (**Beba, Minina, Benito, Huesitos, Moncho, Ariana, Francesco y Nbome**).
 
 ### Manifiesto Gato Cero (resumen de principios)
 1. **Ecuación Cero (`Ga$to → Gato`):** diseñar con rigor técnico para mantener el ecosistema ligero, limpio y libre de costos innecesarios.
