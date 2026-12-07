@@ -112,6 +112,13 @@ func (c *Controller) dispatchCara(cmd proto.CaraCommandPayload) (proto.CoreSnaps
 	return snap, ok
 }
 
+// Connected dice si la última consulta llegó al núcleo por IPC (en modo autónomo siempre true).
+func (c *Controller) Connected() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.connected
+}
+
 // Sync performs a full snapshot refresh and returns the ViewModel.
 func (c *Controller) Sync() ViewModel {
 	snap, _ := c.dispatchCara(proto.CaraCommandPayload{Action: proto.CaraCommandGetSnapshot})
@@ -434,21 +441,35 @@ func buildSystems(snap proto.CoreSnapshot) []SystemRow {
 		BadgeLabel: crmBadge.Label, BadgeBg: crmBadge.Bg, BadgeFg: crmBadge.Fg})
 	for _, id := range pol.ConnectorIDs(LocalConnectorIDs) {
 		first := len(rows)
+		canonID := core.CanonicalAppID(id)
 		var app *proto.AppView
 		for i := range snap.Apps {
-			if snap.Apps[i].AppID == id {
+			if core.CanonicalAppID(snap.Apps[i].AppID) == canonID {
 				app = &snap.Apps[i]
 				break
 			}
 		}
-		pd := containsStr(snap.Prefs.DisabledAppsToday, id)
+		pd := false
+		for _, d := range snap.Prefs.DisabledAppsToday {
+			if core.CanonicalAppID(d) == canonID {
+				pd = true
+				break
+			}
+		}
 		if app != nil {
 			dis := app.DisabledToday || pd
-			detail := app.StatusEs
+			detail := strings.TrimSpace(app.StatusEs)
+			if detail == "" {
+				detail = core.FormatAppStatusEs(app.State, app.LastReadAgeSec, dis, app.PortalStoreClosed, snap.Prefs.StoreClosedToday)
+			}
 			if dis && !app.DisabledToday {
 				detail = "Pausada hoy"
 			}
-			rows = append(rows, SystemRow{ID: id, Name: app.DisplayName, StateCode: app.State.String(),
+			name := strings.TrimSpace(app.DisplayName)
+			if name == "" {
+				name = core.AppDisplayNameFor(pol, id)
+			}
+			rows = append(rows, SystemRow{ID: id, Name: name, StateCode: app.State.String(),
 				PillText: appPillEs(app.State, dis, snap.Prefs.StoreClosedToday), DetailText: detail,
 				DisabledToday: dis, CanTogglePause: true, NeedsHuman: app.State == proto.AgentStateNeedsHuman})
 		} else {

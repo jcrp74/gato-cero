@@ -66,6 +66,28 @@ export async function refreshReportPreview(st: OverlayState): Promise<void> {
   st.repPreview = await callCara<string>("PreviewReportJSON", input);
 }
 
+export interface WizardPreviewSpec {
+  sizePx: number;
+  houseShape: "rounded_square" | "circle" | "invisible";
+  houseClass: string;
+}
+
+export function wizardPreviewSpec(size: string, house: string): WizardPreviewSpec {
+  const sizePx = size === "small" ? 52 : size === "large" ? 72 : 62;
+  const houseShape = house === "circle" || house === "invisible" ? house : "rounded_square";
+  return { sizePx, houseShape, houseClass: `corner-house shape-${houseShape}` };
+}
+
+export function resetWizardDraft(st: OverlayState, view: ViewModel): void {
+  st.wizStep = 1;
+  st.wizName = view.cat_name || "Mishi";
+  st.wizCoat = view.coat || "naranja";
+  st.wizCollar = view.collar || "rojo";
+  st.wizHouse = view.house_shape || "rounded_square";
+  st.wizSize = view.cat_size || "medium";
+  st.wizMascot = view.presence_mode === "desktop_mascot";
+}
+
 export function renderOverlay(host: HTMLElement, st: OverlayState, cb: OverlayCallbacks): void {
   if (st.overlay === "none") {
     host.style.display = "none";
@@ -302,11 +324,34 @@ export function renderOverlay(host: HTMLElement, st: OverlayState, cb: OverlayCa
   }
 
   // Wizard de bienvenida de 3 pasos
-  host.appendChild(el("div", "c3-tag", `Paso ${st.wizStep} de 3 · Configuración inicial`));
+  const wizTop = el("div", "row-gap");
+  wizTop.style.justifyContent = "space-between";
+  wizTop.style.alignItems = "center";
+  wizTop.appendChild(el("div", "c3-tag", `Paso ${st.wizStep} de 3 · Configuración inicial`));
+  const cancelBtn = el("button", "hdr-icon-btn", "✕");
+  cancelBtn.type = "button";
+  cancelBtn.title = "Cancelar asistente sin guardar cambios";
+  cancelBtn.setAttribute("data-action", "cancel-wizard");
+  cancelBtn.addEventListener("click", () => {
+    resetWizardDraft(st, cb.getView());
+    st.overlay = "none";
+    cb.renderAll();
+  });
+  wizTop.appendChild(cancelBtn);
+  host.appendChild(wizTop);
+
+  const previewSpec = wizardPreviewSpec(st.wizSize, st.wizHouse);
   const stage = el("div", "demo-preview");
   stage.style.justifyContent = "center";
   stage.style.flexDirection = "column";
-  stage.appendChild(cb.wizardCatCanvas);
+  const housePreview = el("div", previewSpec.houseClass);
+  housePreview.style.cursor = "default";
+  housePreview.setAttribute("data-wizard-preview", "house");
+  housePreview.setAttribute("data-house-shape", previewSpec.houseShape);
+  housePreview.setAttribute("data-cat-size", st.wizSize);
+  housePreview.setAttribute("data-cat-px", String(previewSpec.sizePx));
+  housePreview.appendChild(cb.wizardCatCanvas);
+  stage.appendChild(housePreview);
   host.appendChild(stage);
 
   if (st.wizStep === 1) {
@@ -434,6 +479,7 @@ export function renderOverlay(host: HTMLElement, st: OverlayState, cb: OverlayCa
       b.addEventListener("click", () => {
         st.wizHouse = h.id;
         renderOverlay(host, st, cb);
+        cb.drawLiveCanvases();
       });
       hRow.appendChild(b);
     }

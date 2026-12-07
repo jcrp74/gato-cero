@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Dónde viven las versiones publicadas (repo público, sin login ni token en la PC).
@@ -219,6 +221,7 @@ func (c *Checker) Check(ctx context.Context) (*Staged, error) {
 	staged := &Staged{Version: m.Version, Path: dst, ChangelogURL: m.ChangelogURL}
 	if existing, readErr := os.ReadFile(dst); readErr == nil { //nolint:gosec // G304: ruta propia en LOCALAPPDATA
 		if VerifyArtifact(m.Version, existing, m.Sha256, m.SignatureEd25519, c.PublicKey) == nil {
+			PruneUpdates(c.UpdatesDir, dst, KeepInstallers, time.Now())
 			return staged, nil
 		}
 	}
@@ -242,5 +245,89 @@ func (c *Checker) Check(ctx context.Context) (*Staged, error) {
 		_ = os.Remove(tmp)
 		return nil, err
 	}
+	PruneUpdates(c.UpdatesDir, dst, KeepInstallers, time.Now())
 	return staged, nil
+}
+
+// KeepInstallers es cuántos instaladores quedan en updates (el recién preparado y el anterior).
+const KeepInstallers = 2
+
+// staleTmpAge: un .tmp más viejo que esto quedó de una descarga cortada (la escritura de uno dura segundos).
+const staleTmpAge = time.Hour
+
+// PruneUpdates borra en dir los GatoCero-Setup-<versión>.exe más allá de los `keep` de versión más alta (nunca `keepPath`)
+// y los *.tmp de más de una hora. 7/12 (T-gato-autoreparacion): antes cada versión bajada quedaba para siempre (hasta
+// 64 MiB cada una). Los errores se ignoran: un instalador en uso no se puede borrar en Windows y se borra la próxima vez.
+// Devuelve los nombres borrados.
+func PruneUpdates(dir, keepPath string, keep int, now time.Time) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	type inst struct {
+		name string
+		ver  []uint64
+	}
+	var exes []inst
+	var removed []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() {
+			continue
+		}
+		if strings.HasSuffix(name, ".tmp") {
+			if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > staleTmpAge {
+				if os.Remove(filepath.Join(dir, name)) == nil {
+					removed = append(removed, name)
+				}
+			}
+			continue
+		}
+		if !strings.HasPrefix(name, "GatoCero-Setup-") || !strings.HasSuffix(name, ".exe") {
+			continue
+		}
+		v, err := ParseVersion(strings.TrimSuffix(strings.TrimPrefix(name, "GatoCero-Setup-"), ".exe"))
+		if err != nil {
+			continue // nombre ajeno: no se toca
+		}
+		exes = append(exes, inst{name, v})
+	}
+	sort.Slice(exes, func(i, j int) bool { return compareParts(exes[i].ver, exes[j].ver) > 0 })
+	if keep < 1 {
+		keep = 1
+	}
+	kept := 0
+	keepName := filepath.Base(keepPath)
+	for _, x := range exes {
+		if x.name == keepName {
+			continue // siempre queda; cuenta abajo
+		}
+		if kept < keep-1 {
+			kept++
+			continue
+		}
+		if os.Remove(filepath.Join(dir, x.name)) == nil {
+			removed = append(removed, x.name)
+		}
+	}
+	return removed
+}
+
+func compareParts(a, b []uint64) int {
+	for i := 0; i < len(a) || i < len(b); i++ {
+		var x, y uint64
+		if i < len(a) {
+			x = a[i]
+		}
+		if i < len(b) {
+			y = b[i]
+		}
+		if x != y {
+			if x > y {
+				return 1
+			}
+			return -1
+		}
+	}
+	return 0
 }

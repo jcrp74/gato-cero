@@ -2,7 +2,7 @@
 // Cumple #6587 (structs planos), #6608 (target explícito), #6619 (< 4 KB) y cero fetch externo.
 import { ActionAck, callCara, hideCurrentWindow, StyleInput, subscribePulse, ViewModel } from "./types";
 import { bubbleForState, drawCatOnCanvas, isPurringTick, huntingBubbleActive } from "./sprites";
-import { el, OverlayState, refreshReportPreview, renderOverlay } from "./overlays";
+import { el, OverlayState, refreshReportPreview, renderOverlay, wizardPreviewSpec } from "./overlays";
 import {
   DEMO_SCENES,
   renderDemoTab,
@@ -163,8 +163,8 @@ export async function mountCard(root: HTMLElement): Promise<() => void> {
     drawCatOnCanvas(headerAvatarCanvas, "ALL_CLEAR", view.coat || "naranja", view.collar || "rojo", 0, 28);
 
     if (overlayState.overlay === "wizard") {
-      const px = overlayState.wizSize === "small" ? 52 : overlayState.wizSize === "large" ? 72 : 62;
-      drawCatOnCanvas(wizardCatCanvas, "ALL_CLEAR", coat, collar, tick, px);
+      const { sizePx } = wizardPreviewSpec(overlayState.wizSize, overlayState.wizHouse);
+      drawCatOnCanvas(wizardCatCanvas, "ALL_CLEAR", coat, collar, tick, sizePx);
       return;
     }
     if (activeTab === "home") {

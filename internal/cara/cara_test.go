@@ -302,3 +302,40 @@ func TestTextosDelGatoDecididosPorJC(t *testing.T) {
 		t.Errorf("con issue 7 el reporte debe figurar como confirmado")
 	}
 }
+
+func TestInDriveStatusMatchesRappiWithRecentRead(t *testing.T) {
+	t.Parallel()
+	snap := proto.CoreSnapshot{
+		Layers: proto.TelemetryLayers{OsOnline: true},
+		Apps: []proto.AppView{
+			{AppID: "rappi", DisplayName: "Rappi", State: proto.AgentStateHealthy, LastReadAgeSec: 18, StatusEs: "Leyendo normal (hace 18 s)"},
+			{AppID: "indriver", State: proto.AgentStateHealthy, LastReadAgeSec: 18},
+		},
+	}
+	vm := BuildViewModel(snap, false, false)
+	var rappiRow, indriveRow *SystemRow
+	for i := range vm.Systems {
+		switch vm.Systems[i].ID {
+		case "rappi":
+			rappiRow = &vm.Systems[i]
+		case "indrive":
+			indriveRow = &vm.Systems[i]
+		}
+	}
+	if rappiRow == nil || indriveRow == nil {
+		t.Fatalf("faltan filas rappi (%v) o indrive (%v)", rappiRow, indriveRow)
+	}
+	want := "Leyendo normal (hace 18 s)"
+	if rappiRow.DetailText != want {
+		t.Fatalf("rappi DetailText = %q, want %q", rappiRow.DetailText, want)
+	}
+	if indriveRow.DetailText != rappiRow.DetailText {
+		t.Errorf("indrive DetailText = %q, want %q (igual que Rappi)", indriveRow.DetailText, rappiRow.DetailText)
+	}
+	if indriveRow.PillText != rappiRow.PillText {
+		t.Errorf("indrive PillText = %q, want %q", indriveRow.PillText, rappiRow.PillText)
+	}
+	if indriveRow.Name != "inDrive" {
+		t.Errorf("indrive Name = %q, want inDrive", indriveRow.Name)
+	}
+}

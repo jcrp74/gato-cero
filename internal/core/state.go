@@ -54,6 +54,8 @@ type coreInner struct {
 	wakeCloudCh             chan struct{}
 	pendingUpdate           *updater.Staged
 	updateLauncher          InstallerLauncher
+	startupWindowUntilMs    uint64 // fin de la ventana de instalación del primer arranque del día (0 = sin ventana)
+	humanActivity           bool   // la persona tocó la tarjeta en este arranque: no se instala sola en la ventana de arranque
 	clock                   probes.Clock
 }
 

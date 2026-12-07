@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"gato-cero-go/internal/core"
@@ -117,6 +118,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: failed to bind Named Pipe '%s': %v\n", cfg.PipeName, err)
 		os.Exit(1)
 	}
+	clearShutdownSentinel(cfg.DataDir)
+	stopSentinel := startShutdownWatcher(ctx, cfg.DataDir, shutdownPollInterval, cancel)
 
 	var localIngest *reporter.LocalIngestServer
 	if cfg.LocalIngestPort > 0 {
@@ -162,6 +165,7 @@ func main() {
 		os.Getpid(), cfg.NodeID, cfg.PipeName, cfg.WorkerURL, filepath.Base(cfg.DataDir))
 
 	<-ctx.Done()
+	stopSentinel()
 	updStop()
 	bgStop()
 	if watchdog != nil {
@@ -191,5 +195,71 @@ func startAutoUpdate(ctx context.Context, svc *core.CoreService, dataDir string,
 		UpdatesDir:     core.UpdatesDir(dataDir),
 		MaxBytes:       updater.MaxInstallerBytes,
 	}
+	// 7/12: la caja del local se apaga de noche; el primer arranque del día abre una ventana corta de instalación.
+	if svc.OpenStartupInstallWindow(time.Now().Format("2006-01-02"), core.StartupInstallWindow) {
+		fmt.Fprintf(os.Stderr, "[gato-core] primer arranque del día: puede instalar una versión nueva en los próximos %s\n", core.StartupInstallWindow)
+	}
 	return svc.StartAutoUpdateLoop(ctx, chk, updater.ProcessLauncher{}, time.After)
+}
+
+const (
+	shutdownSentinelName = "shutdown.req"
+	shutdownPollInterval = 150 * time.Millisecond
+)
+
+func shutdownSentinelPath(dataDir string) string {
+	return filepath.Join(dataDir, shutdownSentinelName)
+}
+
+// clearShutdownSentinel elimina cualquier centinela viejo al arrancar para no cerrar el core de entrada.
+func clearShutdownSentinel(dataDir string) {
+	if strings.TrimSpace(dataDir) == "" {
+		return
+	}
+	_ = os.Remove(shutdownSentinelPath(dataDir))
+}
+
+// startShutdownWatcher vigila el archivo centinela en dataDir; al detectarlo lo borra
+// (confirmando a gato-cara el cierre ordenado) y dispara onTrigger para cancelar ctx.
+func startShutdownWatcher(ctx context.Context, dataDir string, interval time.Duration, onTrigger func()) func() {
+	if strings.TrimSpace(dataDir) == "" {
+		return func() {}
+	}
+	if interval <= 0 {
+		interval = shutdownPollInterval
+	}
+	path := shutdownSentinelPath(dataDir)
+	stopCh := make(chan struct{})
+	doneCh := make(chan struct{})
+	go func() {
+		defer close(doneCh)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stopCh:
+				return
+			case <-ticker.C:
+				if _, err := os.Stat(path); err == nil {
+					if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+						continue
+					}
+					if onTrigger != nil {
+						onTrigger()
+					}
+					return
+				}
+			}
+		}
+	}()
+	return func() {
+		select {
+		case <-stopCh:
+		default:
+			close(stopCh)
+		}
+		<-doneCh
+	}
 }

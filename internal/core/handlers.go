@@ -33,6 +33,9 @@ func (s *CoreService) handleCara(cmd proto.CaraCommandPayload) proto.IpcResponse
 	defer s.mu.Unlock()
 	g := s.inner
 	nowMs := g.nowMs()
+	if cmd.Action != proto.CaraCommandGetSnapshot {
+		g.humanActivity = true // la persona está usando la tarjeta: la ventana de arranque ya no instala sola
+	}
 	switch cmd.Action {
 	case proto.CaraCommandGetSnapshot:
 		g.sweepExtCmds(nowMs)

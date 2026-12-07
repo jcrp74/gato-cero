@@ -19,14 +19,17 @@ import (
 )
 
 const (
-	pipeAccessDuplex        = 0x00000003
-	pipeTypeByte            = 0x00000000
-	pipeReadModeByte        = 0x00000000
-	pipeWait                = 0x00000000
-	pipeRejectRemoteClients = 0x00000008
-	pipeUnlimitedInstances  = 255
-	pipeBufferSize          = 65536
-	sddlRevision1           = 1
+	pipeAccessDuplex = 0x00000003
+	// fileFlagFirstPipeInstance: la PRIMERA instancia falla si otro proceso ya tiene esta tubería (7/12: un segundo gato-core,
+	// relanzado por la cara o por un vigilante, sale con «failed to bind Named Pipe» en vez de correr duplicado).
+	fileFlagFirstPipeInstance = 0x00080000
+	pipeTypeByte              = 0x00000000
+	pipeReadModeByte          = 0x00000000
+	pipeWait                  = 0x00000000
+	pipeRejectRemoteClients   = 0x00000008
+	pipeUnlimitedInstances    = 255
+	pipeBufferSize            = 65536
+	sddlRevision1             = 1
 
 	errBrokenPipe    syscall.Errno = 109
 	errPipeBusy      syscall.Errno = 231
@@ -81,7 +84,11 @@ func normalizePipeName(pipeName string) string {
 	return `\\.\pipe\` + clean
 }
 
-func createSecuredPipeInstance(fullName string, sddl string) (syscall.Handle, error) {
+func createSecuredPipeInstance(fullName string, sddl string, first bool) (syscall.Handle, error) {
+	openMode := uintptr(pipeAccessDuplex)
+	if first {
+		openMode |= fileFlagFirstPipeInstance
+	}
 	nameUTF16, err := syscall.UTF16PtrFromString(fullName)
 	if err != nil {
 		return syscall.InvalidHandle, err
@@ -114,7 +121,7 @@ func createSecuredPipeInstance(fullName string, sddl string) (syscall.Handle, er
 
 	h, _, pipeErr := procCreateNamedPipeW.Call(
 		uintptr(unsafe.Pointer(nameUTF16)), //nolint:gosec // G103: puntero UTF-16 local mantenido vivo
-		pipeAccessDuplex,
+		openMode,
 		pipeTypeByte|pipeReadModeByte|pipeWait|pipeRejectRemoteClients,
 		pipeUnlimitedInstances,
 		pipeBufferSize,
@@ -185,7 +192,7 @@ func StartServer(pipeName string, handler Handler) (Server, error) {
 		return nil, err
 	}
 
-	firstPipe, err := createSecuredPipeInstance(fullName, sddl)
+	firstPipe, err := createSecuredPipeInstance(fullName, sddl, true)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +234,7 @@ func StartServer(pipeName string, handler Handler) (Server, error) {
 			}
 
 			if !hasCur {
-				next, createErr := createSecuredPipeInstance(fullName, sddl)
+				next, createErr := createSecuredPipeInstance(fullName, sddl, false)
 				if createErr != nil {
 					if srv.stopped.Load() {
 						return
@@ -253,7 +260,7 @@ func StartServer(pipeName string, handler Handler) (Server, error) {
 			}
 
 			accepted := cur
-			if next, nextErr := createSecuredPipeInstance(fullName, sddl); nextErr == nil {
+			if next, nextErr := createSecuredPipeInstance(fullName, sddl, false); nextErr == nil {
 				cur = next
 				hasCur = true
 			} else {

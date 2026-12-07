@@ -84,7 +84,7 @@ func (ci *coreInner) buildSnapshot() proto.CoreSnapshot {
 			DisabledToday:     st.DisabledToday,
 			PortalStoreClosed: st.PortalStoreClosed,
 			TabID:             tabID,
-			StatusEs:          formatAppStatusEs(st.State, ageSec, st.DisabledToday, st.PortalStoreClosed, ci.prefs.StoreClosedToday),
+			StatusEs:          FormatAppStatusEs(st.State, ageSec, st.DisabledToday, st.PortalStoreClosed, ci.prefs.StoreClosedToday),
 		})
 	}
 
@@ -221,7 +221,8 @@ func (ci *coreInner) buildDiag() proto.NodeDiagSnapshot {
 
 func hostPtr(h proto.HostInfo) *proto.HostInfo { return &h }
 
-func formatAppStatusEs(state proto.AgentState, ageSec uint64, disabledToday, portalClosed, storeClosed bool) string {
+// FormatAppStatusEs formatea el texto de estado en español de cualquier conector con el mismo criterio.
+func FormatAppStatusEs(state proto.AgentState, ageSec uint64, disabledToday, portalClosed, storeClosed bool) string {
 	if storeClosed {
 		return "Tienda cerrada hoy"
 	}
