@@ -83,3 +83,19 @@ type CloudReporter interface {
 	ReportCommandResult(ctx context.Context, bearerToken string, nodeID string, res CommandResultReport) error
 	SendFeedback(ctx context.Context, bearerToken string, nodeID string, fb FeedbackReport) error
 }
+
+// ConnectorPauseNotice representa el aviso informativo de pausa/cierre hacia POST /api/endpoint/conector-pausa del CRM.
+type ConnectorPauseNotice struct {
+	Conector        string `json:"conector"`
+	Pausado         bool   `json:"pausado"`
+	HastaMs         *int64 `json:"hasta_ms,omitempty"`
+	TiendaCerrada   bool   `json:"tienda_cerrada,omitempty"`
+	TiendaReabierta bool   `json:"tienda_reabierta,omitempty"`
+	Por             string `json:"por,omitempty"`
+	Quien           string `json:"quien,omitempty"`
+}
+
+// ConnectorPauseReporter envía avisos informativos de pausa/cierre/reapertura al CRM.
+type ConnectorPauseReporter interface {
+	SendConnectorPause(ctx context.Context, bearerToken string, notice ConnectorPauseNotice) error
+}

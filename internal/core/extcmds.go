@@ -17,10 +17,13 @@ const (
 
 // extCmd es una orden encolada para la extensión y su seguimiento.
 type extCmd struct {
-	cmd         proto.CommandV1
-	enqueuedMs  uint64
-	delivered   bool
-	deliveredMs uint64
+	cmd             proto.CommandV1
+	enqueuedMs      uint64
+	enqueuedMonoMs  uint64
+	delivered       bool
+	deliveredMs     uint64
+	deliveredMonoMs uint64
+	targetOriginKey string
 	// failShown: ya se mostró el toast de fallo por tiempo (no repetirlo).
 	failShown bool
 }
@@ -46,8 +49,9 @@ func (ci *coreInner) enqueueFocusTab(appID string, nowMs uint64) string {
 	}
 	cmdID := "cmd-" + ci.ulid.Generate(nowMs)
 	ci.extCmds[cmdID] = &extCmd{
-		cmd:        proto.CommandV1{Schema: proto.CommandSchemaV1, CmdID: cmdID, Action: proto.CommandActionFocusTab, AppID: appID},
-		enqueuedMs: nowMs,
+		cmd:            proto.CommandV1{Schema: proto.CommandSchemaV1, CmdID: cmdID, Action: proto.CommandActionFocusTab, AppID: appID},
+		enqueuedMs:     nowMs,
+		enqueuedMonoMs: ci.monoMs(),
 	}
 	ci.focusToastCmdID = cmdID
 	ci.lastFocusToast = ptrOf(focusSearchingToast(AppDisplayNameFor(ci.policy, appID)))
@@ -56,8 +60,38 @@ func (ci *coreInner) enqueueFocusTab(appID string, nowMs uint64) string {
 
 // sweepExtCmds vence órdenes viejas y pone el toast honesto si un focus no se confirmó en 10 s.
 func (ci *coreInner) sweepExtCmds(nowMs uint64) {
+	ci.sweepExtCmdsDual(nowMs, ci.monoMs())
+}
+
+func (ci *coreInner) sweepExtCmdsDual(nowWallMs, nowMonoMs uint64) {
 	for id, c := range ci.extCmds {
-		age := coreSaturatingSub(nowMs, c.enqueuedMs)
+		if isStoreControlAction(c.cmd.Action) {
+			wallAge := coreSaturatingSub(nowWallMs, c.enqueuedMs)
+			monoAge := coreSaturatingSub(nowMonoMs, c.enqueuedMonoMs)
+			expiredWall := c.cmd.ExpiresAtMs > 0 && nowWallMs > c.cmd.ExpiresAtMs
+			expiredMono := monoAge >= storeCmdTTLMs
+			if !c.failShown && (wallAge >= storeCmdWaitMs || monoAge >= storeCmdWaitMs || expiredWall || expiredMono) {
+				c.failShown = true
+				if st := ci.ensureStoreState(c.cmd.AppID); st != nil && st.InFlightCmdID == id {
+					st.InFlightCmdID = ""
+					st.Status = "unverified_error"
+					st.ErrorCode = "EXT_NO_RESPONSE"
+					st.Detail = "La extensión no respondió a tiempo; revisa el estado real en " + AppDisplayNameFor(ci.policy, c.cmd.AppID) + "."
+					st.UpdatedWallMs = nowWallMs
+					ci.lastFocusToast = ptrOf(st.Detail)
+				}
+			}
+			if !c.delivered && (expiredWall || expiredMono || wallAge >= storeCmdTTLMs) {
+				delete(ci.extCmds, id)
+				continue
+			}
+			if c.delivered && (coreSaturatingSub(nowWallMs, c.deliveredMs) >= storeCmdTTLMs || coreSaturatingSub(nowMonoMs, c.deliveredMonoMs) >= storeCmdTTLMs) {
+				delete(ci.extCmds, id)
+			}
+			continue
+		}
+
+		age := coreSaturatingSub(nowWallMs, c.enqueuedMs)
 		if !c.failShown && age >= extCmdResultWaitMs {
 			c.failShown = true
 			if id == ci.focusToastCmdID {
@@ -67,7 +101,7 @@ func (ci *coreInner) sweepExtCmds(nowMs uint64) {
 		switch {
 		case !c.delivered && age >= extCmdTTLMs:
 			delete(ci.extCmds, id)
-		case c.delivered && coreSaturatingSub(nowMs, c.deliveredMs) >= extCmdTTLMs:
+		case c.delivered && coreSaturatingSub(nowWallMs, c.deliveredMs) >= extCmdTTLMs:
 			delete(ci.extCmds, id)
 		}
 	}
@@ -75,12 +109,24 @@ func (ci *coreInner) sweepExtCmds(nowMs uint64) {
 
 // takeExtCmds entrega (una sola vez) las órdenes pendientes y vigentes, en orden de llegada.
 func (ci *coreInner) takeExtCmds(nowMs uint64) []proto.CommandV1 {
-	ci.sweepExtCmds(nowMs)
+	return ci.takeExtCmdsFor("", nowMs, ci.monoMs())
+}
+
+func (ci *coreInner) takeExtCmdsFor(originKey string, nowWallMs, nowMonoMs uint64) []proto.CommandV1 {
+	ci.detectWakeOrClockJump(nowWallMs, nowMonoMs)
+	ci.sweepExtCmdsDual(nowWallMs, nowMonoMs)
 	pending := make([]*extCmd, 0, len(ci.extCmds))
 	for _, c := range ci.extCmds {
-		if !c.delivered {
-			pending = append(pending, c)
+		if c.delivered {
+			continue
 		}
+		if c.targetOriginKey != "" && originKey != "" && c.targetOriginKey != originKey {
+			continue
+		}
+		if c.targetOriginKey != "" && originKey == "" {
+			continue
+		}
+		pending = append(pending, c)
 	}
 	sort.Slice(pending, func(i, j int) bool {
 		if pending[i].enqueuedMs != pending[j].enqueuedMs {
@@ -91,7 +137,8 @@ func (ci *coreInner) takeExtCmds(nowMs uint64) []proto.CommandV1 {
 	out := make([]proto.CommandV1, 0, len(pending))
 	for _, c := range pending {
 		c.delivered = true
-		c.deliveredMs = nowMs
+		c.deliveredMs = nowWallMs
+		c.deliveredMonoMs = nowMonoMs
 		out = append(out, c.cmd)
 	}
 	return out
@@ -105,6 +152,10 @@ func (ci *coreInner) applyCommandResult(cr proto.CommandResultPayload) bool {
 		return false
 	}
 	delete(ci.extCmds, cr.CmdID)
+	if isStoreControlAction(c.cmd.Action) {
+		ci.applyStoreCommandResult(c, cr, ci.nowMs())
+		return true
+	}
 	if cr.CmdID == ci.focusToastCmdID && c.cmd.Action == proto.CommandActionFocusTab {
 		app := AppDisplayNameFor(ci.policy, c.cmd.AppID)
 		if cr.Ok {

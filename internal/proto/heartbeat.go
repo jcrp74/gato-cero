@@ -67,15 +67,17 @@ func (ft FlexTimestamp) Uint64Ms() uint64 {
 
 // HeartbeatApp es el estado de un conector dentro de HeartbeatV1.
 type HeartbeatApp struct {
-	AppID           string        `json:"app_id"`
-	Enabled         bool          `json:"enabled"`
-	Status          string        `json:"status"`
-	LastOkTs        FlexTimestamp `json:"last_ok_ts"`
-	TabOpen         bool          `json:"tab_open"`
-	NeedsLogin      bool          `json:"needs_login"`
-	ErrorCode       string        `json:"error_code"`
-	SelectorVersion string        `json:"selector_version"`
-	Detail          string        `json:"detail"`
+	AppID             string        `json:"app_id"`
+	Enabled           bool          `json:"enabled"`
+	Status            string        `json:"status"`
+	LastOkTs          FlexTimestamp `json:"last_ok_ts"`
+	TabOpen           bool          `json:"tab_open"`
+	NeedsLogin        bool          `json:"needs_login"`
+	ErrorCode         string        `json:"error_code"`
+	SelectorVersion   string        `json:"selector_version"`
+	Detail            string        `json:"detail"`
+	StoreControlReady bool          `json:"store_control_ready,omitempty"`
+	PortalStoreState  string        `json:"portal_store_state,omitempty"`
 }
 
 // HeartbeatV1 es el latido que la extensión unificada de Chrome envía al núcleo.
@@ -85,6 +87,7 @@ type HeartbeatV1 struct {
 	ExtensionID      string         `json:"extension_id"`
 	ExtensionVersion string         `json:"extension_version"`
 	ProfileHint      string         `json:"profile_hint"`
+	PortInstanceID   string         `json:"port_instance_id,omitempty"`
 	Apps             []HeartbeatApp `json:"apps"`
 }
 
@@ -100,20 +103,39 @@ func ParseHeartbeat(data []byte) (HeartbeatV1, error) {
 	return hb, nil
 }
 
+// CommandParams contiene parámetros opcionales para órdenes de control de tienda.
+type CommandParams struct {
+	Duration string `json:"duration,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
 // CommandV1 es una orden cerrada (C3) del núcleo hacia la extensión.
 type CommandV1 struct {
-	Schema string `json:"schema"`
-	CmdID  string `json:"cmd_id"`
-	Action string `json:"action"`
-	AppID  string `json:"app_id"`
+	Schema            string         `json:"schema"`
+	CmdID             string         `json:"cmd_id"`
+	Action            string         `json:"action"`
+	AppID             string         `json:"app_id"`
+	TriggeredByHuman  *bool          `json:"triggered_by_human,omitempty"`
+	ConfirmationNonce string         `json:"confirmation_nonce,omitempty"`
+	SentAtMs          uint64         `json:"sent_at_ms,omitempty"`
+	ExpiresAtMs       uint64         `json:"expires_at_ms,omitempty"`
+	TTLMs             uint64         `json:"ttl_ms,omitempty"`
+	Params            *CommandParams `json:"params,omitempty"`
 }
 
 var commandV1Actions = map[string]bool{
 	"focus_tab": true, "reload_extension": true, "pause_app": true, "resume_app": true, "ping": true,
+	"read_store_status": true, "close_store": true, "open_store": true,
 }
 
-// CommandActionFocusTab es la única acción que gato-core encola hoy: enfocar una pestaña ya abierta.
-const CommandActionFocusTab = "focus_tab"
+// Acciones cerradas de CommandV1.
+const (
+	CommandActionFocusTab        = "focus_tab"
+	CommandActionReadStoreStatus = "read_store_status"
+	CommandActionCloseStore      = "close_store"
+	CommandActionOpenStore       = "open_store"
+	MaxStoreControlTTLMs         = 30_000
+)
 
 // ParseCommand decodifica un CommandV1 y valida esquema y acción (lista cerrada).
 func ParseCommand(data []byte) (CommandV1, error) {
@@ -134,6 +156,28 @@ func (c CommandV1) Validate() error {
 	}
 	if !commandV1Actions[c.Action] {
 		return InvalidPayload(fmt.Sprintf("acción no permitida %q", c.Action))
+	}
+	if c.Action == CommandActionReadStoreStatus {
+		if c.AppID != "rappi" && c.AppID != "pedidosya" {
+			return InvalidPayload(fmt.Sprintf("app_id no soportado para control de tienda %q", c.AppID))
+		}
+	}
+	if c.Action == CommandActionCloseStore || c.Action == CommandActionOpenStore {
+		if c.AppID != "rappi" && c.AppID != "pedidosya" {
+			return InvalidPayload(fmt.Sprintf("app_id no soportado para control de tienda %q", c.AppID))
+		}
+		if c.TriggeredByHuman == nil || !*c.TriggeredByHuman {
+			return InvalidPayload("control de tienda requiere triggered_by_human=true")
+		}
+		if strings.TrimSpace(c.ConfirmationNonce) == "" {
+			return InvalidPayload("control de tienda requiere confirmation_nonce")
+		}
+		if c.TTLMs == 0 || c.TTLMs > MaxStoreControlTTLMs {
+			return InvalidPayload("control de tienda requiere ttl_ms en (0, 30000]")
+		}
+		if c.SentAtMs > 0 && c.ExpiresAtMs > 0 && (c.ExpiresAtMs <= c.SentAtMs || c.ExpiresAtMs-c.SentAtMs > MaxStoreControlTTLMs) {
+			return InvalidPayload("control de tienda requiere expires_at_ms dentro de (sent_at_ms, sent_at_ms+30000]")
+		}
 	}
 	return nil
 }

@@ -63,6 +63,7 @@ func (ci *coreInner) buildSnapshot() proto.CoreSnapshot {
 	}
 	sort.Strings(appIDs)
 
+	nowMono := ci.monoMs()
 	apps := make([]proto.AppView, 0, len(appIDs))
 	for _, id := range appIDs {
 		st := ci.engine.Apps()[id]
@@ -75,7 +76,7 @@ func (ci *coreInner) buildSnapshot() proto.CoreSnapshot {
 				break
 			}
 		}
-		apps = append(apps, proto.AppView{
+		av := proto.AppView{
 			AppID:             id,
 			DisplayName:       AppDisplayNameFor(ci.policy, id),
 			State:             st.State,
@@ -85,7 +86,16 @@ func (ci *coreInner) buildSnapshot() proto.CoreSnapshot {
 			PortalStoreClosed: st.PortalStoreClosed,
 			TabID:             tabID,
 			StatusEs:          FormatAppStatusEs(st.State, ageSec, st.DisabledToday, st.PortalStoreClosed, ci.prefs.StoreClosedToday),
-		})
+			StoreControlReady: ci.isStoreControlReadyFor(id, nowMono),
+		}
+		if ss, ok := ci.storeStates[id]; ok && ss != nil {
+			av.StoreActionStatus = ss.Status
+			av.StoreActionDetail = ss.Detail
+			av.StoreVerifiedState = ss.VerifiedState
+			av.StoreReopensAt = ss.ReopensAt
+			av.StoreStateStale = ss.Stale
+		}
+		apps = append(apps, av)
 	}
 
 	headlineEs, detailEs := ci.buildHumanCopy(globalState, fishVisible, isSnoozed, appIDs)
@@ -125,6 +135,8 @@ func (ci *coreInner) buildSnapshot() proto.CoreSnapshot {
 		FishHistory:            ci.fishHistory,
 		PendingFishReminder:    ci.pendingFishReminder(),
 		PendingUpdateVersion:   ci.pendingUpdateVersion(),
+		AllowStoreControl:      ci.storeControlAllowed(),
+		ClockWarning:           ci.clockWarning,
 	}
 }
 

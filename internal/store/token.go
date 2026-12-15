@@ -29,6 +29,32 @@ func NewTokenStoreWithProtector(dataDir string, p Protector) *TokenStore {
 	}
 }
 
+// NewCRMTokenStore crea un TokenStore para el token de servicio del CRM en dataDir.
+func NewCRMTokenStore(dataDir string) *TokenStore {
+	return &TokenStore{
+		tokenFile: filepath.Join(dataDir, CRMTokenFileName),
+		protector: newDefaultProtector(),
+	}
+}
+
+// LoadOptional devuelve el token desde envVar (si no está vacía) o desde el archivo DPAPI en disco.
+// Si no existe ninguno, devuelve cadena vacía sin crear archivo demo.
+func (ts *TokenStore) LoadOptional(envVar string) string {
+	if envVar != "" {
+		if envTok := strings.TrimSpace(os.Getenv(envVar)); envTok != "" {
+			return envTok
+		}
+	}
+	if blob, err := os.ReadFile(ts.tokenFile); err == nil { //nolint:gosec // G304: ruta local controlada por configuración
+		if plain, err := ts.protector.Unprotect(blob); err == nil {
+			if s := strings.TrimSpace(string(plain)); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
 // TokenFile devuelve la ruta del archivo cifrado en disco.
 func (ts *TokenStore) TokenFile() string {
 	return ts.tokenFile

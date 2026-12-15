@@ -129,6 +129,9 @@ type RemotePolicy struct {
 	// Connectors es el catálogo de conectores del realm (orden de UI, nombre e insignia). Vacío = catálogo
 	// por defecto de la estación.
 	Connectors []ConnectorSpec `json:"connectors,omitempty"`
+	// AllowStoreControl habilita en la UI local preguntar por cerrar/reabrir la tienda real.
+	// Siempre false por defecto; las mutaciones siguen requiriendo confirmación humana local.
+	AllowStoreControl bool `json:"allow_store_control,omitempty"`
 }
 
 // Badge es la insignia de color de un CRM o conector (etiqueta de 1 a 3 caracteres).
@@ -384,5 +387,6 @@ func (rp *RemotePolicy) UnmarshalJSON(data []byte) error {
 	rp.AllowedChromeProfiles = alias.AllowedChromeProfiles
 	rp.Realm = alias.Realm
 	rp.Connectors = alias.Connectors
+	rp.AllowStoreControl = alias.AllowStoreControl
 	return nil
 }

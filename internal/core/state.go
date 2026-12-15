@@ -20,6 +20,7 @@ type CoreService struct { //nolint:revive // nombre paritario con crate gato-cor
 	mu     sync.Mutex
 	inner  *coreInner
 	worker reporter.CloudReporter
+	crm    reporter.ConnectorPauseReporter
 	clock  probes.Clock
 }
 
@@ -27,6 +28,7 @@ type CoreService struct { //nolint:revive // nombre paritario con crate gato-cor
 type coreInner struct {
 	config                  Config
 	token                   string
+	crmToken                string
 	engine                  *engine.StateEngine
 	policy                  proto.RemotePolicy
 	prefs                   proto.UserPreferences
@@ -57,6 +59,14 @@ type coreInner struct {
 	startupWindowUntilMs    uint64 // fin de la ventana de instalación del primer arranque del día (0 = sin ventana)
 	humanActivity           bool   // la persona tocó la tarjeta en este arranque: no se instala sola en la ventana de arranque
 	clock                   probes.Clock
+	storeStates             map[string]*storeChannelState
+	portalClosedDates       map[string]string
+	portCaps                map[string]*portCapability
+	pendingCRMPauses        []reporter.ConnectorPauseNotice
+	lastTickWallMs          uint64
+	lastTickMonoMs          uint64
+	hasLastClockSample      bool
+	clockWarning            string
 }
 
 // Open crea un CoreService con reloj de sistema y WorkerClient real cuando hay WorkerURL.
@@ -65,6 +75,9 @@ func Open(cfg Config) (*CoreService, error) {
 	if (strings.TrimSpace(cfg.WorkerURL) == "" || cfg.WorkerURL == proto.DefaultWorkerURL) &&
 		stCfg.WorkerURL != "" && strings.TrimSpace(os.Getenv("GATO_WORKER_URL")) == "" {
 		cfg.WorkerURL = stCfg.WorkerURL
+	}
+	if strings.TrimSpace(cfg.CRMURL) == "" && stCfg.CRMURL != "" && strings.TrimSpace(os.Getenv("GATO_CRM_URL")) == "" {
+		cfg.CRMURL = stCfg.CRMURL
 	}
 	var wc reporter.CloudReporter
 	if strings.TrimSpace(cfg.WorkerURL) != "" {
@@ -86,6 +99,9 @@ func OpenWithDeps(cfg Config, clk probes.Clock, wc reporter.CloudReporter) (*Cor
 	if strings.TrimSpace(cfg.NodeID) == "" {
 		cfg.NodeID = store.DefaultNodeIDFromEnv()
 	}
+	if strings.TrimSpace(cfg.CRMURL) == "" && stCfg.CRMURL != "" && strings.TrimSpace(os.Getenv("GATO_CRM_URL")) == "" {
+		cfg.CRMURL = stCfg.CRMURL
+	}
 	if cfg.RingMaxBytes <= 0 {
 		cfg.RingMaxBytes = store.DefaultRingMaxBytes
 	}
@@ -98,6 +114,14 @@ func OpenWithDeps(cfg Config, clk probes.Clock, wc reporter.CloudReporter) (*Cor
 	token := cfg.TokenOverride
 	if token == "" {
 		token = store.NewTokenStore(cfg.DataDir).LoadOrDefault()
+	}
+	crmToken := strings.TrimSpace(cfg.CRMToken)
+	if crmToken == "" {
+		crmToken = store.NewCRMTokenStore(cfg.DataDir).LoadOptional("GATO_CRM_TOKEN")
+	}
+	var crmClient reporter.ConnectorPauseReporter
+	if strings.TrimSpace(cfg.CRMURL) != "" {
+		crmClient = reporter.NewCRMClient(cfg.CRMURL, 0)
 	}
 	policy := loadPolicy(cfg.DataDir)
 	prefs := store.LoadPreferences(cfg.DataDir)
@@ -125,7 +149,7 @@ func OpenWithDeps(cfg Config, clk probes.Clock, wc reporter.CloudReporter) (*Cor
 	}
 	seed := nowMs ^ (uint64(os.Getpid()) << 16) ^ 0x4741544F //nolint:gosec // G115: pid positivo en Windows/Linux
 	ci := &coreInner{
-		config: cfg, token: token, engine: eng, policy: policy, prefs: prefs,
+		config: cfg, token: token, crmToken: crmToken, engine: eng, policy: policy, prefs: prefs,
 		ring: ring, ulid: proto.NewULIDGenerator(seed), startMs: nowMs,
 		simTabs:          defaultSimTabs(),
 		fishHistory:      store.LoadFishHistory(cfg.DataDir, nowMs),
@@ -133,8 +157,9 @@ func OpenWithDeps(cfg Config, clk probes.Clock, wc reporter.CloudReporter) (*Cor
 		wakeCloudCh:      make(chan struct{}, 1),
 		clock:            clk,
 	}
+	ci.checkCalendarRollover(nowMs)
 	ci.resetSimTabs()
-	return &CoreService{inner: ci, worker: wc, clock: clk}, nil
+	return &CoreService{inner: ci, worker: wc, crm: crmClient, clock: clk}, nil
 }
 
 // SetForcedLocalHM fija la hora y minuto local simulada (nil para desactivar).

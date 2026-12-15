@@ -234,6 +234,8 @@ type UserPreferences struct {
 	SoundEnabled      bool          `json:"sound_enabled"`
 	StoreClosedToday  bool          `json:"store_closed_today"`
 	DisabledAppsToday []string      `json:"disabled_apps_today"`
+	DisabledAppsDate  string        `json:"disabled_apps_date,omitempty"`
+	StoreClosedDate   string        `json:"store_closed_date,omitempty"`
 	QuietHours        []TimeWindow  `json:"quiet_hours"`
 	PeakHoursRespect  bool          `json:"peak_hours_respect"`
 	CornerX           *int          `json:"corner_x,omitempty"`
@@ -356,15 +358,21 @@ func (ds DemoScene) String() string {
 
 // AppView represents per-app view rendered in `gato-cara`.
 type AppView struct {
-	AppID             string        `json:"app_id"`
-	DisplayName       string        `json:"display_name"`
-	State             AgentState    `json:"state"`
-	LastReadAgeSec    uint64        `json:"last_read_age_sec"`
-	Capture           CaptureStatus `json:"capture"`
-	DisabledToday     bool          `json:"disabled_today"`
-	PortalStoreClosed bool          `json:"portal_store_closed"`
-	TabID             *uint32       `json:"tab_id,omitempty"`
-	StatusEs          string        `json:"status_es"`
+	AppID              string        `json:"app_id"`
+	DisplayName        string        `json:"display_name"`
+	State              AgentState    `json:"state"`
+	LastReadAgeSec     uint64        `json:"last_read_age_sec"`
+	Capture            CaptureStatus `json:"capture"`
+	DisabledToday      bool          `json:"disabled_today"`
+	PortalStoreClosed  bool          `json:"portal_store_closed"`
+	TabID              *uint32       `json:"tab_id,omitempty"`
+	StatusEs           string        `json:"status_es"`
+	StoreControlReady  bool          `json:"store_control_ready,omitempty"`
+	StoreActionStatus  string        `json:"store_action_status,omitempty"`
+	StoreActionDetail  string        `json:"store_action_detail,omitempty"`
+	StoreVerifiedState string        `json:"store_verified_state,omitempty"`
+	StoreReopensAt     string        `json:"store_reopens_at,omitempty"`
+	StoreStateStale    bool          `json:"store_state_stale,omitempty"`
 }
 
 // FishNotice represents human-friendly notice delivered after `VerifyDeploy`.
@@ -454,8 +462,10 @@ type CoreSnapshot struct {
 	// PendingUpdateVersion: versión nueva ya bajada y verificada que espera el horario 00:00-10:00 o 1 clic.
 	PendingUpdateVersion string `json:"pending_update_version,omitempty"`
 	// Realm y Connectors vienen de la política del realm (SyncPolicy); vacíos = genérico.
-	Realm      *RealmProfile   `json:"realm,omitempty"`
-	Connectors []ConnectorSpec `json:"connectors,omitempty"`
+	Realm             *RealmProfile   `json:"realm,omitempty"`
+	Connectors        []ConnectorSpec `json:"connectors,omitempty"`
+	AllowStoreControl bool            `json:"allow_store_control,omitempty"`
+	ClockWarning      string          `json:"clock_warning,omitempty"`
 }
 
 // NodeDiagSnapshot represents a technical diagnostic snapshot served to `gatoctl diag`.
@@ -514,6 +524,8 @@ const (
 	CaraCommandTriggerDemoScene
 	// CaraCommandInstallPendingUpdate instala la actualización pendiente (1 clic de la persona).
 	CaraCommandInstallPendingUpdate
+	// CaraCommandSetPortalStoreState solicita cerrar/reabrir/consultar una tienda real tras confirmación local.
+	CaraCommandSetPortalStoreState
 )
 
 // String devuelve el nombre de cable de CaraCommand.
@@ -543,9 +555,20 @@ func (cc CaraCommand) String() string {
 		return "trigger_demo_scene"
 	case CaraCommandInstallPendingUpdate:
 		return "install_pending_update"
+	case CaraCommandSetPortalStoreState:
+		return "set_portal_store_state"
 	default:
 		return ""
 	}
+}
+
+// SetPortalStoreStatePayload solicita una acción explícita sobre la tienda real en un conector.
+type SetPortalStoreStatePayload struct {
+	AppID             string `json:"app_id"`
+	Action            string `json:"action"`
+	Duration          string `json:"duration,omitempty"`
+	HumanConfirmed    bool   `json:"human_confirmed"`
+	ConfirmationNonce string `json:"confirmation_nonce,omitempty"`
 }
 
 // CaraFocusExistingTabPayload represents the payload for FocusExistingTab command.
@@ -729,10 +752,12 @@ func (np NmPayload) String() string {
 
 // HeartbeatPayload represents the payload for Heartbeat command.
 type HeartbeatPayload struct {
-	ChromeRunning    bool    `json:"chrome_running"`
-	ExtensionVersion string  `json:"extension_version"`
-	PingMs           *uint32 `json:"ping_ms,omitempty"`
-	WorkerAsleep     bool    `json:"worker_asleep"`
+	ChromeRunning         bool     `json:"chrome_running"`
+	ExtensionVersion      string   `json:"extension_version"`
+	PingMs                *uint32  `json:"ping_ms,omitempty"`
+	WorkerAsleep          bool     `json:"worker_asleep"`
+	StoreControlReadyApps []string `json:"store_control_ready_apps,omitempty"`
+	OpenTabApps           []string `json:"open_tab_apps,omitempty"`
 }
 
 // AppReadPayload represents the payload for AppRead command.
@@ -775,16 +800,22 @@ type PortalStoreClosedPayload struct {
 // CmdID es opcional (vacío = resultado sin orden asociada, formato anterior): enlaza el
 // resultado con el cmd_id del CommandV1 que la extensión ejecutó.
 type CommandResultPayload struct {
-	CmdID  string  `json:"cmd_id,omitempty"`
-	Ok     bool    `json:"ok"`
-	Detail *string `json:"detail,omitempty"`
+	CmdID              string  `json:"cmd_id,omitempty"`
+	Ok                 bool    `json:"ok"`
+	Detail             *string `json:"detail,omitempty"`
+	StoreState         string  `json:"store_state,omitempty"`
+	VerifiedFromPortal bool    `json:"verified_from_portal,omitempty"`
+	ReopensAt          string  `json:"reopens_at,omitempty"`
+	ErrorCode          string  `json:"error_code,omitempty"`
+	LatencyMs          uint64  `json:"latency_ms,omitempty"`
 }
 
 // NmMessage represents the envelope sent by `gato-nm-host` with C9 origin metadata.
 type NmMessage struct {
-	ExtensionID   string    `json:"extension_id"`
-	ChromeProfile string    `json:"chrome_profile"`
-	Payload       NmPayload `json:"payload"`
+	ExtensionID    string    `json:"extension_id"`
+	ChromeProfile  string    `json:"chrome_profile"`
+	PortInstanceID string    `json:"port_instance_id,omitempty"`
+	Payload        NmPayload `json:"payload"`
 	// Payload fields
 	Heartbeat         *HeartbeatPayload         `json:"heartbeat,omitempty"`
 	AppRead           *AppReadPayload           `json:"app_read,omitempty"`
@@ -930,6 +961,8 @@ func (cc CaraCommand) MarshalJSON() ([]byte, error) {
 		return json.Marshal("trigger_demo_scene")
 	case CaraCommandInstallPendingUpdate:
 		return json.Marshal("install_pending_update")
+	case CaraCommandSetPortalStoreState:
+		return json.Marshal("set_portal_store_state")
 	default:
 		return nil, fmt.Errorf("unknown cara command: %d", cc)
 	}
@@ -967,6 +1000,8 @@ func (cc *CaraCommand) UnmarshalJSON(data []byte) error {
 		*cc = CaraCommandTriggerDemoScene
 	case "install_pending_update":
 		*cc = CaraCommandInstallPendingUpdate
+	case "set_portal_store_state":
+		*cc = CaraCommandSetPortalStoreState
 	default:
 		return fmt.Errorf("unknown cara command: %s", s)
 	}

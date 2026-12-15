@@ -113,6 +113,13 @@ func (s *CaraService) ToggleAppDisabled(appID string, disabled bool) cara.Action
 	return ack
 }
 
+// SetPortalStoreState solicita cerrar/reabrir/consultar una tienda real tras confirmación local.
+func (s *CaraService) SetPortalStoreState(appID, action, duration string, humanConfirmed bool) cara.ActionAck {
+	ack := s.ctrl.SetPortalStoreState(appID, action, duration, humanConfirmed)
+	s.emitPulses()
+	return ack
+}
+
 // SubmitReport envía un reporte manual y reproduce el sonido "meow".
 func (s *CaraService) SubmitReport(in cara.ReportInput) cara.ActionAck {
 	ack := s.ctrl.SubmitReport(in)

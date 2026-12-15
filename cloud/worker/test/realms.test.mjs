@@ -5,7 +5,7 @@ import { createLocalWorkerServer } from "../local-server.mjs";
 import { computeHmacSha256Hex, sha256Hex } from "../src/auth.mjs";
 import { FakeGitHub } from "../src/github_fake.mjs";
 import { msUntilOpen, parseSchedule } from "../src/logic.mjs";
-import { DEFAULT_STATION_POLICY, realmEnv, realmPolicy, realmRegistry } from "../src/realms.mjs";
+import { DEFAULT_STATION_POLICY, realmEnv, realmOverrides, realmPolicy, realmRegistry } from "../src/realms.mjs";
 import { route } from "../src/router.mjs";
 import { manifestFor } from "../src/setup_github.mjs";
 
@@ -258,3 +258,35 @@ test("el plano de control manda la política del realm solo a la estación pedid
     assert.equal(pullB.json.commands.length, 0);
     assert.equal((await call("/api/v1/ctl/nodes/a:caja-1/realm-policy", { method: "POST" })).status, 401);
   }));
+
+test("GATO_REALM_OVERRIDES: solo claves permitidas, solo su realm; ausente o inválido no cambia nada", () => {
+  const base = {
+    GATO_REALMS: JSON.stringify({
+      a: { name: "Cliente A", repo: "demo/a", policy: { offline_threshold_sec: 45, allow_store_control: false } },
+      b: { name: "Cliente B", repo: "demo/b" },
+    }),
+  };
+  const sinOverride = { a: realmPolicy(base, "a"), b: realmPolicy(base, "b") };
+  assert.equal(sinOverride.a.allow_store_control, false);
+  assert.equal("allow_store_control" in sinOverride.b, false);
+
+  const con = {
+    ...base,
+    GATO_REALM_OVERRIDES: JSON.stringify({
+      a: { allow_store_control: true, offline_threshold_sec: 1, realm: { name: "x" }, version: 99 },
+      b: { allow_store_control: "true" },
+    }),
+  };
+  const a = realmPolicy(con, "a");
+  assert.equal(a.allow_store_control, true);
+  assert.deepEqual({ ...a, allow_store_control: false }, sinOverride.a); // nada más cambia
+  assert.deepEqual(realmPolicy(con, "b"), sinOverride.b); // tipo incorrecto: se ignora
+  assert.deepEqual(realmOverrides(con, "a"), { allow_store_control: true });
+  assert.deepEqual(realmOverrides(con, "__proto__"), {});
+
+  for (const malo of ["{no es json", "[]", "null", "5", JSON.stringify({ a: [true] }), JSON.stringify({ a: null })]) {
+    const env = { ...base, GATO_REALM_OVERRIDES: malo };
+    assert.deepEqual(realmPolicy(env, "a"), sinOverride.a, `override ${malo}`);
+    assert.deepEqual(realmPolicy(env, "b"), sinOverride.b, `override ${malo}`);
+  }
+});

@@ -87,21 +87,38 @@ func TranslateChromeJSON(raw []byte, defaultExtID, defaultProfile string) ([]pro
 			profile = defaultProfile
 		}
 
-		requests := make([]proto.IpcRequestPayload, 0, 1+len(hb.Apps))
+		requests := make([]proto.IpcRequestPayload, 0, 1+len(hb.Apps)*2)
+
+		var readyApps, openApps []string
+		for _, app := range hb.Apps {
+			if !app.Enabled || app.Status == "stub" {
+				continue
+			}
+			appID := strings.ToLower(NormalizeAppID(app.AppID))
+			if app.TabOpen {
+				openApps = append(openApps, appID)
+			}
+			if app.StoreControlReady {
+				readyApps = append(readyApps, appID)
+			}
+		}
 
 		// Solicitud de heartbeat.
 		pingMs := uint32(10)
 		requests = append(requests, proto.IpcRequestPayload{
 			RequestType: proto.IpcRequestNm,
 			Payload: proto.NmMessage{
-				ExtensionID:   extID,
-				ChromeProfile: profile,
-				Payload:       proto.NmPayloadHeartbeat,
+				ExtensionID:    extID,
+				ChromeProfile:  profile,
+				PortInstanceID: hb.PortInstanceID,
+				Payload:        proto.NmPayloadHeartbeat,
 				Heartbeat: &proto.HeartbeatPayload{
-					ChromeRunning:    true,
-					ExtensionVersion: hb.ExtensionVersion,
-					PingMs:           &pingMs,
-					WorkerAsleep:     false,
+					ChromeRunning:         true,
+					ExtensionVersion:      hb.ExtensionVersion,
+					PingMs:                &pingMs,
+					WorkerAsleep:          false,
+					StoreControlReadyApps: readyApps,
+					OpenTabApps:           openApps,
 				},
 			},
 		})
@@ -112,6 +129,21 @@ func TranslateChromeJSON(raw []byte, defaultExtID, defaultProfile string) ([]pro
 				continue
 			}
 			appID := strings.ToLower(NormalizeAppID(app.AppID))
+			if app.PortalStoreState == "closed" || app.PortalStoreState == "open" {
+				requests = append(requests, proto.IpcRequestPayload{
+					RequestType: proto.IpcRequestNm,
+					Payload: proto.NmMessage{
+						ExtensionID:    extID,
+						ChromeProfile:  profile,
+						PortInstanceID: hb.PortInstanceID,
+						Payload:        proto.NmPayloadPortalStoreClosed,
+						PortalStoreClosed: &proto.PortalStoreClosedPayload{
+							AppID:  appID,
+							Closed: app.PortalStoreState == "closed",
+						},
+					},
+				})
+			}
 
 			switch {
 			case app.NeedsLogin || app.Status == "auth_wall":
@@ -119,9 +151,10 @@ func TranslateChromeJSON(raw []byte, defaultExtID, defaultProfile string) ([]pro
 				requests = append(requests, proto.IpcRequestPayload{
 					RequestType: proto.IpcRequestNm,
 					Payload: proto.NmMessage{
-						ExtensionID:   extID,
-						ChromeProfile: profile,
-						Payload:       proto.NmPayloadAuthWall,
+						ExtensionID:    extID,
+						ChromeProfile:  profile,
+						PortInstanceID: hb.PortInstanceID,
+						Payload:        proto.NmPayloadAuthWall,
 						AuthWall: &proto.AuthWallPayload{
 							AppID:            appID,
 							HTTPStatus:       &httpStatus,
@@ -134,9 +167,10 @@ func TranslateChromeJSON(raw []byte, defaultExtID, defaultProfile string) ([]pro
 				requests = append(requests, proto.IpcRequestPayload{
 					RequestType: proto.IpcRequestNm,
 					Payload: proto.NmMessage{
-						ExtensionID:   extID,
-						ChromeProfile: profile,
-						Payload:       proto.NmPayloadTabOrphaned,
+						ExtensionID:    extID,
+						ChromeProfile:  profile,
+						PortInstanceID: hb.PortInstanceID,
+						Payload:        proto.NmPayloadTabOrphaned,
 						TabOrphaned: &proto.TabOrphanedPayload{
 							AppID:            appID,
 							ExtensionVersion: hb.ExtensionVersion,
@@ -147,9 +181,10 @@ func TranslateChromeJSON(raw []byte, defaultExtID, defaultProfile string) ([]pro
 				requests = append(requests, proto.IpcRequestPayload{
 					RequestType: proto.IpcRequestNm,
 					Payload: proto.NmMessage{
-						ExtensionID:   extID,
-						ChromeProfile: profile,
-						Payload:       proto.NmPayloadCaptureRot,
+						ExtensionID:    extID,
+						ChromeProfile:  profile,
+						PortInstanceID: hb.PortInstanceID,
+						Payload:        proto.NmPayloadCaptureRot,
 						CaptureRot: &proto.CaptureRotPayload{
 							AppID:            appID,
 							URLPath:          "/orders",
@@ -162,9 +197,10 @@ func TranslateChromeJSON(raw []byte, defaultExtID, defaultProfile string) ([]pro
 				requests = append(requests, proto.IpcRequestPayload{
 					RequestType: proto.IpcRequestNm,
 					Payload: proto.NmMessage{
-						ExtensionID:   extID,
-						ChromeProfile: profile,
-						Payload:       proto.NmPayloadPortalStoreClosed,
+						ExtensionID:    extID,
+						ChromeProfile:  profile,
+						PortInstanceID: hb.PortInstanceID,
+						Payload:        proto.NmPayloadPortalStoreClosed,
 						PortalStoreClosed: &proto.PortalStoreClosedPayload{
 							AppID:  appID,
 							Closed: true,
@@ -176,9 +212,10 @@ func TranslateChromeJSON(raw []byte, defaultExtID, defaultProfile string) ([]pro
 				requests = append(requests, proto.IpcRequestPayload{
 					RequestType: proto.IpcRequestNm,
 					Payload: proto.NmMessage{
-						ExtensionID:   extID,
-						ChromeProfile: profile,
-						Payload:       proto.NmPayloadAppRead,
+						ExtensionID:    extID,
+						ChromeProfile:  profile,
+						PortInstanceID: hb.PortInstanceID,
+						Payload:        proto.NmPayloadAppRead,
 						AppRead: &proto.AppReadPayload{
 							AppID:            appID,
 							URLPath:          &urlPath,
@@ -300,11 +337,11 @@ func RunStdioBridgeWithOptions(r io.Reader, w io.Writer, extID, profile string, 
 	}()
 
 	var identMu sync.Mutex
-	identExt, identProfile := extID, profile
-	ident := func() (string, string) {
+	identExt, identProfile, identPort := extID, profile, ""
+	ident := func() (string, string, string) {
 		identMu.Lock()
 		defer identMu.Unlock()
-		return identExt, identProfile
+		return identExt, identProfile, identPort
 	}
 	var pollOnce sync.Once
 	startPoll := func() {
@@ -351,11 +388,14 @@ func RunStdioBridgeWithOptions(r io.Reader, w io.Writer, extID, profile string, 
 			continue
 		}
 
-		// La consulta de órdenes usa la misma identidad (extensión + perfil) que el último frame.
+		// La consulta de órdenes usa la misma identidad (extensión + perfil + puerto) que el último frame.
 		if len(requests) > 0 {
 			if m, ok := requests[0].Payload.(proto.NmMessage); ok {
 				identMu.Lock()
 				identExt, identProfile = m.ExtensionID, m.ChromeProfile
+				if m.PortInstanceID != "" {
+					identPort = m.PortInstanceID
+				}
 				identMu.Unlock()
 			}
 		}
@@ -389,7 +429,7 @@ func RunStdioBridgeWithOptions(r io.Reader, w io.Writer, extID, profile string, 
 }
 
 // pollCommands pide al núcleo las órdenes pendientes cada intervalo hasta que se cierre stop.
-func pollCommands(stop <-chan struct{}, out *syncFrameWriter, ident func() (string, string), forward ForwardFunc, opts BridgeOptions) {
+func pollCommands(stop <-chan struct{}, out *syncFrameWriter, ident func() (string, string, string), forward ForwardFunc, opts BridgeOptions) {
 	logf := opts.Logf
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -408,13 +448,14 @@ func pollCommands(stop <-chan struct{}, out *syncFrameWriter, ident func() (stri
 			return
 		default:
 		}
-		ext, prof := ident()
+		ext, prof, portID := ident()
 		resp := forward(proto.IpcRequestPayload{
 			RequestType: proto.IpcRequestNm,
 			Payload: proto.NmMessage{
-				ExtensionID:   ext,
-				ChromeProfile: prof,
-				Payload:       proto.NmPayloadTakeCommands,
+				ExtensionID:    ext,
+				ChromeProfile:  prof,
+				PortInstanceID: portID,
+				Payload:        proto.NmPayloadTakeCommands,
 			},
 		})
 		payload, ok := resp.Payload.(proto.ExtCommandsPayload)

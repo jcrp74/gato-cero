@@ -56,3 +56,41 @@ func TestExtCommandWire(t *testing.T) {
 		t.Errorf("cmd_id vacío no debe emitirse: %s", b)
 	}
 }
+
+func TestStoreControlCommandValidation(t *testing.T) {
+	t.Parallel()
+	truth := true
+	falsity := false
+
+	valid := CommandV1{
+		Schema:            CommandSchemaV1,
+		CmdID:             "cmd-1",
+		Action:            CommandActionCloseStore,
+		AppID:             "rappi",
+		TriggeredByHuman:  &truth,
+		ConfirmationNonce: "cf-1",
+		TTLMs:             25_000,
+	}
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("valid close_store rejected: %v", err)
+	}
+
+	cases := []struct {
+		name string
+		mod  func(c *CommandV1)
+	}{
+		{"missing_human", func(c *CommandV1) { c.TriggeredByHuman = nil }},
+		{"false_human", func(c *CommandV1) { c.TriggeredByHuman = &falsity }},
+		{"missing_nonce", func(c *CommandV1) { c.ConfirmationNonce = "" }},
+		{"zero_ttl", func(c *CommandV1) { c.TTLMs = 0 }},
+		{"excess_ttl", func(c *CommandV1) { c.TTLMs = 31_000 }},
+		{"bad_app", func(c *CommandV1) { c.AppID = "alexa" }},
+	}
+	for _, tc := range cases {
+		c := valid
+		tc.mod(&c)
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s: expected validation error", tc.name)
+		}
+	}
+}

@@ -39,6 +39,12 @@ export interface SystemRow {
   badge_label?: string;
   badge_bg?: string;
   badge_fg?: string;
+  store_control_ready?: boolean;
+  store_action_status?: string;
+  store_action_detail?: string;
+  store_verified_state?: string;
+  store_reopens_at?: string;
+  store_state_stale?: boolean;
 }
 
 export interface SentRow {
@@ -117,6 +123,8 @@ export interface ViewModel {
   corner_x: number;
   corner_y: number;
   demo_mode: boolean;
+  allow_store_control?: boolean;
+  clock_warning?: string;
   systems: SystemRow[];
   recent_events: SentRow[];
   fish_history?: FishHistoryRow[];

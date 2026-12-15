@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -92,6 +93,7 @@ func (s *CoreService) FlushRingBuffer(ctx context.Context) int {
 	s.mu.Unlock()
 
 	if len(pending) == 0 || s.worker == nil {
+		_ = s.FlushCRMPauses(ctx)
 		return 0
 	}
 
@@ -131,7 +133,49 @@ func (s *CoreService) FlushRingBuffer(ctx context.Context) int {
 	if hasPendingCommands {
 		_ = s.PollWorkerCommands(ctx)
 	}
+	_ = s.FlushCRMPauses(ctx)
 	return delivered
+}
+
+// FlushCRMPauses envía los avisos informativos pendientes al CRM (POST /api/endpoint/conector-pausa).
+// Un HTTP 204 (función apagada en el CRM) o 4xx se descarta sin reintento ni incidente.
+func (s *CoreService) FlushCRMPauses(ctx context.Context) int {
+	if s.crm == nil {
+		return 0
+	}
+	delivered := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return delivered
+		default:
+		}
+		s.mu.Lock()
+		if s.inner.simulatedOffline || s.inner.engine.GlobalState() == proto.AgentStateOffline || len(s.inner.pendingCRMPauses) == 0 {
+			s.mu.Unlock()
+			return delivered
+		}
+		notice := s.inner.pendingCRMPauses[0]
+		s.inner.pendingCRMPauses = s.inner.pendingCRMPauses[1:]
+		crmToken := s.inner.crmToken
+		s.mu.Unlock()
+
+		err := s.crm.SendConnectorPause(ctx, crmToken, notice)
+		if err == nil {
+			delivered++
+			continue
+		}
+		var statusErr *reporter.HTTPStatusError
+		if errors.As(err, &statusErr) && statusErr.StatusCode >= 400 && statusErr.StatusCode < 500 {
+			continue
+		}
+		s.mu.Lock()
+		if len(s.inner.pendingCRMPauses) < maxPendingCRMPauses {
+			s.inner.pendingCRMPauses = append([]reporter.ConnectorPauseNotice{notice}, s.inner.pendingCRMPauses...)
+		}
+		s.mu.Unlock()
+		return delivered
+	}
 }
 
 // PollWorkerCommands descarga y ejecuta comandos C6.
@@ -188,12 +232,15 @@ func (s *CoreService) RunPeriodicTick() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	nowMs := s.inner.nowMs()
+	nowMono := s.inner.monoMs()
+	s.inner.detectWakeOrClockJump(nowMs, nowMono)
+	s.inner.checkCalendarRollover(nowMs)
 	quiet := s.inner.isQuietNow()
 	if quiet != s.inner.engine.IsQuietHoursActive() {
 		_ = s.inner.engine.Process(nowMs, proto.Signal{Kind: proto.SignalKindQuietHoursStatus, QuietHoursStatus: &proto.SignalQuietHoursStatus{Active: quiet}})
 	}
 	s.inner.promoteReadyNotices()
-	s.inner.sweepExtCmds(nowMs)
+	s.inner.sweepExtCmdsDual(nowMs, nowMono)
 }
 
 // StartBackgroundLoop inicia el reloj local rápido (1 s, costo $0) y el pulso a la nube (60 s por defecto + wake inmediato).

@@ -212,6 +212,20 @@ func (c *Controller) ToggleAppDisabled(appID string, disabled bool) ActionAck {
 	return c.ack(snap)
 }
 
+// SetPortalStoreState solicita cerrar/reabrir/consultar la tienda real tras confirmación local explícita.
+func (c *Controller) SetPortalStoreState(appID, action, duration string, humanConfirmed bool) ActionAck {
+	snap, _ := c.dispatchCara(proto.CaraCommandPayload{
+		Action: proto.CaraCommandSetPortalStoreState,
+		Payload: proto.SetPortalStoreStatePayload{
+			AppID:          appID,
+			Action:         action,
+			Duration:       duration,
+			HumanConfirmed: humanConfirmed,
+		},
+	})
+	return c.ack(snap)
+}
+
 // SubmitReport sends a user report and plays the meow sound.
 func (c *Controller) SubmitReport(in ReportInput) ActionAck {
 	snap, _ := c.dispatchCara(proto.CaraCommandPayload{Action: proto.CaraCommandSubmitUserReport, Payload: proto.SubmitUserReportPayload{
@@ -389,7 +403,9 @@ func BuildViewModel(snap proto.CoreSnapshot, connected, demoMode bool) ViewModel
 		SoundEnabled: snap.Prefs.SoundEnabled, WizardCompleted: snap.Prefs.WizardCompleted,
 		PeakHoursActive: snap.PeakHoursActive, QuietHoursActive: snap.QuietHoursActive,
 		DeferredNoticesCount: snap.DeferredNoticesCount, PeakHoursRespect: snap.Prefs.PeakHoursRespect,
-		DemoMode: demoMode,
+		DemoMode:          demoMode,
+		AllowStoreControl: snap.AllowStoreControl,
+		ClockWarning:      snap.ClockWarning,
 	}
 	if snap.Prefs.CornerX != nil && snap.Prefs.CornerY != nil {
 		vm.HasCustomCorner = true
@@ -471,7 +487,10 @@ func buildSystems(snap proto.CoreSnapshot) []SystemRow {
 			}
 			rows = append(rows, SystemRow{ID: id, Name: name, StateCode: app.State.String(),
 				PillText: appPillEs(app.State, dis, snap.Prefs.StoreClosedToday), DetailText: detail,
-				DisabledToday: dis, CanTogglePause: true, NeedsHuman: app.State == proto.AgentStateNeedsHuman})
+				DisabledToday: dis, CanTogglePause: true, NeedsHuman: app.State == proto.AgentStateNeedsHuman,
+				StoreControlReady: app.StoreControlReady, StoreActionStatus: app.StoreActionStatus,
+				StoreActionDetail: app.StoreActionDetail, StoreVerifiedState: app.StoreVerifiedState,
+				StoreReopensAt: app.StoreReopensAt, StoreStateStale: app.StoreStateStale})
 		} else {
 			st := proto.AgentStateHealthy
 			if !snap.Layers.OsOnline {

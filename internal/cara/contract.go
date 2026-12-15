@@ -67,17 +67,23 @@ type PulseEvent struct {
 // SystemRow representa una fila de sistema en la pestaña Inicio (CRM del realm + conectores).
 // La insignia viene de la política del realm; vacía = el frontend usa la insignia genérica del conector.
 type SystemRow struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	StateCode      string `json:"state_code"`
-	PillText       string `json:"pill_text"`
-	DetailText     string `json:"detail_text"`
-	DisabledToday  bool   `json:"disabled_today"`
-	CanTogglePause bool   `json:"can_toggle_pause"`
-	NeedsHuman     bool   `json:"needs_human"`
-	BadgeLabel     string `json:"badge_label,omitempty"`
-	BadgeBg        string `json:"badge_bg,omitempty"`
-	BadgeFg        string `json:"badge_fg,omitempty"`
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	StateCode          string `json:"state_code"`
+	PillText           string `json:"pill_text"`
+	DetailText         string `json:"detail_text"`
+	DisabledToday      bool   `json:"disabled_today"`
+	CanTogglePause     bool   `json:"can_toggle_pause"`
+	NeedsHuman         bool   `json:"needs_human"`
+	BadgeLabel         string `json:"badge_label,omitempty"`
+	BadgeBg            string `json:"badge_bg,omitempty"`
+	BadgeFg            string `json:"badge_fg,omitempty"`
+	StoreControlReady  bool   `json:"store_control_ready,omitempty"`
+	StoreActionStatus  string `json:"store_action_status,omitempty"`
+	StoreActionDetail  string `json:"store_action_detail,omitempty"`
+	StoreVerifiedState string `json:"store_verified_state,omitempty"`
+	StoreReopensAt     string `json:"store_reopens_at,omitempty"`
+	StoreStateStale    bool   `json:"store_state_stale,omitempty"`
 }
 
 // SentRow representa un evento sanitizado en la pestaña Enviado.
@@ -162,6 +168,8 @@ type ViewModel struct {
 	CornerX               int              `json:"corner_x"`
 	CornerY               int              `json:"corner_y"`
 	DemoMode              bool             `json:"demo_mode"`
+	AllowStoreControl     bool             `json:"allow_store_control,omitempty"`
+	ClockWarning          string           `json:"clock_warning,omitempty"`
 	Systems               []SystemRow      `json:"systems"`
 	RecentEvents          []SentRow        `json:"recent_events"`
 	FishHistory           []FishHistoryRow `json:"fish_history"`

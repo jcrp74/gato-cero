@@ -151,6 +151,32 @@ function cleanBadge(b) {
 }
 
 /**
+ * Ajustes puntuales de la política por realm, sin tocar GATO_REALMS (15/12/2026).
+ * Secreto o variable GATO_REALM_OVERRIDES, JSON: {"<realm>": {"allow_store_control": true}}.
+ * Solo se aceptan las claves de OVERRIDE_KEYS con su tipo exacto; lo demás se ignora. Si falta o el
+ * JSON no sirve, devuelve {} y la política queda igual que sin la variable.
+ */
+const OVERRIDE_KEYS = Object.freeze({ allow_store_control: "boolean" });
+
+export function realmOverrides(env = {}, realm) {
+  if (!env.GATO_REALM_OVERRIDES) return {};
+  let parsed;
+  try {
+    parsed = typeof env.GATO_REALM_OVERRIDES === "string" ? JSON.parse(env.GATO_REALM_OVERRIDES) : env.GATO_REALM_OVERRIDES;
+  } catch {
+    return {};
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  const entry = Object.prototype.hasOwnProperty.call(parsed, realm) ? parsed[realm] : null;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return {};
+  const out = {};
+  for (const [key, type] of Object.entries(OVERRIDE_KEYS)) {
+    if (Object.prototype.hasOwnProperty.call(entry, key) && typeof entry[key] === type) out[key] = entry[key];
+  }
+  return out;
+}
+
+/**
  * Política que la central manda a una estación del realm (comando sync_policy): la política por defecto,
  * los ajustes de "policy" del realm y su perfil visible (nombre, insignia y catálogo de conectores).
  */
@@ -158,7 +184,11 @@ export function realmPolicy(env, realm) {
   const cfg = realmRegistry(env)[realm] || {};
   const name = String(cfg.name || env.GATO_REALM_NAME || "").trim().slice(0, 60);
   const overrides = cfg.policy && typeof cfg.policy === "object" && !Array.isArray(cfg.policy) ? cfg.policy : {};
-  const policy = { ...structuredClone(DEFAULT_STATION_POLICY), ...structuredClone(overrides) };
+  const policy = {
+    ...structuredClone(DEFAULT_STATION_POLICY),
+    ...structuredClone(overrides),
+    ...realmOverrides(env, realm),
+  };
   delete policy.realm;
   delete policy.connectors;
   policy.version =

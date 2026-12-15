@@ -55,6 +55,9 @@ Sin `GATO_REALMS` todo funciona como arriba («modo único»). Con `GATO_REALMS`
   `/api/v1/ctl/nodes/<realm>:<estación>/status`.
 - Horario (`hours`, del realm o de la estación): `"10:00-22:30"` todos los días, o por días:
   `"lun-sab 10:00-22:00; dom 09:00-18:00"` (hora de Lima). Fuera de horario, una PC apagada no abre issue.
+- Ajustes puntuales sin reescribir `GATO_REALMS`: secreto `GATO_REALM_OVERRIDES`, JSON por realm, p. ej.
+  `{"ejemplo": {"allow_store_control": true}}`. Se aplica encima de `policy` al armar la política del realm. Solo
+  acepta claves de la lista cerrada (hoy `allow_store_control`, booleano); si falta o el JSON no sirve, se ignora.
 - Autores (`authors`): solo ellos pueden escribir «Para el cliente:». No hay autor por defecto: un realm sin
   `authors` (y sin `GATO_AUTHORS`) no manda avisos al cliente.
 - Perfil visible en la PC (`name`, `badge`, `connectors`, y ajustes de política en `policy`): la PC no trae ningún

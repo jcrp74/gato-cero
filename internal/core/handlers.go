@@ -36,9 +36,12 @@ func (s *CoreService) handleCara(cmd proto.CaraCommandPayload) proto.IpcResponse
 	if cmd.Action != proto.CaraCommandGetSnapshot {
 		g.humanActivity = true // la persona está usando la tarjeta: la ventana de arranque ya no instala sola
 	}
+	nowMono := g.monoMs()
+	g.detectWakeOrClockJump(nowMs, nowMono)
+	g.checkCalendarRollover(nowMs)
 	switch cmd.Action {
 	case proto.CaraCommandGetSnapshot:
-		g.sweepExtCmds(nowMs)
+		g.sweepExtCmdsDual(nowMs, nowMono)
 		return proto.IpcResponsePayload{Response: proto.IpcResponseSnapshot, Payload: g.buildSnapshot()}
 	case proto.CaraCommandFocusExistingTab:
 		p, _ := cmd.Payload.(proto.CaraFocusExistingTabPayload)
@@ -116,6 +119,9 @@ func (s *CoreService) handleCara(cmd proto.CaraCommandPayload) proto.IpcResponse
 	case proto.CaraCommandToggleStoreClosedToday:
 		closed, _ := cmd.Payload.(bool)
 		g.prefs.StoreClosedToday = closed
+		if nowMs >= minSaneEpochMs {
+			g.prefs.StoreClosedDate = g.localDateYMD(nowMs)
+		}
 		g.savePrefs()
 		_ = g.engine.Process(nowMs, proto.Signal{Kind: proto.SignalKindStoreClosedToday, StoreClosedToday: &proto.SignalStoreClosedToday{Closed: closed}})
 		g.lastNegativeControlNote = map[bool]*string{true: ptrOf("Tienda cerrada hoy: cero alertas mientras no atiendas."), false: nil}[closed]
@@ -145,9 +151,27 @@ func (s *CoreService) handleCara(cmd proto.CaraCommandPayload) proto.IpcResponse
 			}
 			g.prefs.DisabledAppsToday = kept
 		}
+		if nowMs >= minSaneEpochMs {
+			g.prefs.DisabledAppsDate = g.localDateYMD(nowMs)
+		}
 		g.savePrefs()
 		_ = g.engine.Process(nowMs, proto.Signal{Kind: proto.SignalKindAppDisabledToday, AppDisabledToday: &proto.SignalAppDisabledToday{AppID: norm, Disabled: p.Disabled}})
+		if !p.Disabled && !g.anyStoreClosed() {
+			g.lastNegativeControlNote = nil
+		}
 		g.recordEvent(nowMs, proto.EventSourceUserReport, nil, fmt.Sprintf("%s %s hoy", AppDisplayNameFor(g.policy, norm), map[bool]string{true: "desactivado", false: "reactivado"}[p.Disabled]))
+		if g.storeControlAllowed() && isCRMConnector(norm) {
+			g.enqueueCRMPause(reporter.ConnectorPauseNotice{
+				Conector: norm,
+				Pausado:  p.Disabled,
+				Por:      "gato",
+				Quien:    g.config.NodeID,
+			})
+		}
+		return proto.IpcResponsePayload{Response: proto.IpcResponseSnapshot, Payload: g.buildSnapshot()}
+	case proto.CaraCommandSetPortalStoreState:
+		p, _ := cmd.Payload.(proto.SetPortalStoreStatePayload)
+		g.enqueueStoreControl(p, nowMs, nowMono)
 		return proto.IpcResponsePayload{Response: proto.IpcResponseSnapshot, Payload: g.buildSnapshot()}
 	case proto.CaraCommandFeedbackFish:
 		p, _ := cmd.Payload.(proto.FeedbackFishPayload)
@@ -231,6 +255,7 @@ func (s *CoreService) handleNm(msg proto.NmMessage) proto.IpcResponsePayload {
 		return proto.IpcResponsePayload{Response: proto.IpcResponseError, Payload: proto.ErrorPayload{Code: "C9_UNAUTHORIZED_ORIGIN", Message: err.Error()}}
 	}
 	nowMs := g.nowMs()
+	g.checkCalendarRollover(nowMs)
 	var summary string
 	var out proto.EngineOutput
 	switch msg.Payload {
@@ -240,6 +265,7 @@ func (s *CoreService) handleNm(msg proto.NmMessage) proto.IpcResponsePayload {
 			return proto.IpcResponsePayload{Response: proto.IpcResponseError, Payload: proto.ErrorPayload{Code: "BAD_PAYLOAD", Message: "nil heartbeat"}}
 		}
 		g.rememberExtVersion(hb.ExtensionVersion)
+		g.recordPortHeartbeat(msg, g.monoMs())
 		_ = g.engine.Process(nowMs, proto.Signal{Kind: proto.SignalKindExtensionPingResult, ExtensionPingResult: &proto.SignalExtensionPingResult{Ok: hb.PingMs != nil && !hb.WorkerAsleep, LatencyMs: hb.PingMs, WorkerAsleep: hb.WorkerAsleep}})
 		summary = "Latido de extensión Chrome"
 	case proto.NmPayloadAppRead:
@@ -296,6 +322,7 @@ func (s *CoreService) handleNm(msg proto.NmMessage) proto.IpcResponsePayload {
 		norm := CanonicalAppID(ps.AppID)
 		g.ensureLocalChannel(norm, nowMs)
 		out = g.engine.Process(nowMs, proto.Signal{Kind: proto.SignalKindPortalStoreClosed, PortalStoreClosed: &proto.SignalPortalStoreClosed{AppID: norm, Closed: ps.Closed}})
+		g.syncPortalStoreStateFromHeartbeat(norm, ps.Closed, nowMs)
 		summary = "Estado tienda en " + AppDisplayNameFor(g.policy, norm)
 	case proto.NmPayloadCommandResult:
 		cr := msg.CommandResult
@@ -313,9 +340,15 @@ func (s *CoreService) handleNm(msg proto.NmMessage) proto.IpcResponsePayload {
 				known += " (desconocida o vencida)"
 			}
 		}
+		if len(g.pendingCRMPauses) > 0 && !g.simulatedOffline && s.crm != nil {
+			s.mu.Unlock()
+			_ = s.FlushCRMPauses(context.Background())
+			s.mu.Lock()
+		}
 		return proto.IpcResponsePayload{Response: proto.IpcResponseAck, Payload: proto.AckPayload{Message: fmt.Sprintf("nm command_result ok=%v detail=%s%s", cr.Ok, detail, known)}}
 	case proto.NmPayloadTakeCommands:
-		return proto.IpcResponsePayload{Response: proto.IpcResponseCommands, Payload: proto.ExtCommandsPayload{Commands: g.takeExtCmds(nowMs)}}
+		originKey := portOriginKey(msg.ExtensionID, msg.ChromeProfile, msg.PortInstanceID)
+		return proto.IpcResponsePayload{Response: proto.IpcResponseCommands, Payload: proto.ExtCommandsPayload{Commands: g.takeExtCmdsFor(originKey, nowMs, g.monoMs())}}
 	}
 	if out.EmittedIncident != nil || out.StateChanged {
 		g.recordEvent(nowMs, proto.EventSourceProactiveWatchdog, out.EmittedIncident, summary)

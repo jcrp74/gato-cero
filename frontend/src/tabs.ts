@@ -17,6 +17,12 @@ export const DEMO_SCENES = [
   { id: "deploy_verified_fish", title: "Te traje algo (FISH 🐟)", sub: "Solución = Novedad → se guarda 30 días para calificar tras probar" },
 ];
 
+export interface StorePromptState {
+  appId: string;
+  mode: "close" | "open";
+  duration: string;
+}
+
 export interface TabsContext {
   getView: () => ViewModel;
   stageCatCanvas: HTMLCanvasElement;
@@ -24,6 +30,8 @@ export interface TabsContext {
   setStageRefs: (bubble: HTMLDivElement, ambient: HTMLDivElement) => void;
   pauseDrawerOpen: boolean;
   setPauseDrawerOpen: (v: boolean) => void;
+  storePrompt: StorePromptState | null;
+  setStorePrompt: (p: StorePromptState | null) => void;
   expandedSent: Set<string>;
   copiedEventId: string;
   setCopiedEventId: (id: string) => void;
@@ -282,6 +290,12 @@ export function renderHomeTab(tabScroll: HTMLElement, ctx: TabsContext): void {
     const cap = el("div", "headline-sub", "Silenciar conectores solo por hoy (0 falsas alarmas):");
     cap.style.fontSize = "10px";
     drawer.appendChild(cap);
+    if (view.clock_warning) {
+      const cw = el("div", "headline-sub", "⚠ Reloj del equipo desajustado: verifica el estado de la tienda en el portal.");
+      cw.style.fontSize = "10px";
+      cw.style.color = "var(--danger, #b3261e)";
+      drawer.appendChild(cw);
+    }
     for (const s of view.systems) {
       if (!s.can_toggle_pause) continue;
       const prow = el("div", `pause-row${s.disabled_today ? " is-paused" : ""}`);
@@ -303,10 +317,136 @@ export function renderHomeTab(tabScroll: HTMLElement, ctx: TabsContext): void {
       tag.style.color = s.disabled_today ? "var(--accent)" : "var(--txt-muted)";
       prow.append(left, tag);
       prow.addEventListener("click", async () => {
-        const ack = await callCara<ActionAck>("ToggleAppDisabled", s.id, !s.disabled_today);
+        const nextDisabled = !s.disabled_today;
+        const ack = await callCara<ActionAck>("ToggleAppDisabled", s.id, nextDisabled);
+        const canControlStore = Boolean(ack.view.allow_store_control && (s.id === "rappi" || s.id === "pedidosya"));
+        const updated = ack.view.systems.find((x) => x.id === s.id);
+        if (canControlStore && updated?.store_control_ready) {
+          if (nextDisabled && updated.store_verified_state !== "closed") {
+            ctx.setStorePrompt({ appId: s.id, mode: "close", duration: "rest_of_day" });
+          } else if (!nextDisabled && updated.store_verified_state === "closed") {
+            ctx.setStorePrompt({ appId: s.id, mode: "open", duration: "" });
+          } else {
+            ctx.setStorePrompt(null);
+          }
+        } else {
+          ctx.setStorePrompt(null);
+        }
         ctx.applyAck(ack);
       });
       drawer.appendChild(prow);
+
+      if (s.store_action_status && s.store_action_status !== "idle") {
+        const stLine = el("div", "headline-sub", s.store_action_detail || "");
+        stLine.style.fontSize = "10px";
+        stLine.style.padding = "2px 6px 4px";
+        if (s.store_action_status === "unverified_error" || s.store_state_stale) {
+          stLine.style.color = "var(--danger, #b3261e)";
+        }
+        drawer.appendChild(stLine);
+        if (s.store_action_status === "unverified_error" || s.store_state_stale) {
+          const goBtn = el("button", "btn-secondary", `Ir a la pestaña de ${s.name}`);
+          goBtn.type = "button";
+          goBtn.style.fontSize = "10px";
+          goBtn.style.marginBottom = "4px";
+          goBtn.addEventListener("click", async () => {
+            const ack = await callCara<ActionAck>("FocusExistingTab", s.id);
+            ctx.applyAck(ack);
+          });
+          drawer.appendChild(goBtn);
+        } else if (s.store_verified_state === "closed" && s.store_action_status === "verified_closed") {
+          const reopenQuick = el("button", "btn-secondary", `Reabrir tienda en ${s.name}…`);
+          reopenQuick.type = "button";
+          reopenQuick.style.fontSize = "10px";
+          reopenQuick.style.marginBottom = "4px";
+          reopenQuick.addEventListener("click", () => {
+            ctx.setStorePrompt({ appId: s.id, mode: "open", duration: "" });
+            ctx.renderAll();
+          });
+          drawer.appendChild(reopenQuick);
+        }
+      }
+
+      if (ctx.storePrompt && ctx.storePrompt.appId === s.id) {
+        const prompt = ctx.storePrompt;
+        const box = el("div", "info-card");
+        box.style.margin = "4px 0 6px";
+        box.style.padding = "8px";
+        const inFlight = s.store_action_status === "in_flight";
+        if (prompt.mode === "close") {
+          const title = el("div", "fish-title", `¿Cerrar también la tienda real en ${s.name}?`);
+          title.style.fontSize = "11px";
+          box.appendChild(title);
+          const durRow = el("div", "row-gap");
+          durRow.style.margin = "6px 0";
+          const durs: { id: string; label: string }[] = [
+            { id: "rest_of_day", label: "Hasta mañana" },
+            { id: "60m", label: "1 hora" },
+            { id: "120m", label: "2 horas" },
+          ];
+          for (const d of durs) {
+            const db = el("button", `btn-secondary${prompt.duration === d.id ? " active-accent" : ""}`, d.label);
+            db.type = "button";
+            db.style.fontSize = "10px";
+            db.style.flex = "1";
+            db.disabled = inFlight;
+            db.addEventListener("click", () => {
+              ctx.setStorePrompt({ appId: s.id, mode: "close", duration: d.id });
+              ctx.renderAll();
+            });
+            durRow.appendChild(db);
+          }
+          box.appendChild(durRow);
+          const actRow = el("div", "row-gap");
+          const yesBtn = el("button", "btn-danger-lg", inFlight ? `Confirmando con ${s.name}…` : `Sí, cerrar tienda en ${s.name}`);
+          yesBtn.type = "button";
+          yesBtn.style.flex = "1";
+          yesBtn.style.fontSize = "11px";
+          yesBtn.disabled = inFlight;
+          yesBtn.addEventListener("click", async () => {
+            const ack = await callCara<ActionAck>("SetPortalStoreState", s.id, "close_store", prompt.duration, true);
+            ctx.setStorePrompt(null);
+            ctx.applyAck(ack);
+          });
+          const noBtn = el("button", "btn-secondary", "Solo silenciar");
+          noBtn.type = "button";
+          noBtn.style.fontSize = "10px";
+          noBtn.disabled = inFlight;
+          noBtn.addEventListener("click", () => {
+            ctx.setStorePrompt(null);
+            ctx.renderAll();
+          });
+          actRow.append(yesBtn, noBtn);
+          box.appendChild(actRow);
+        } else {
+          const title = el("div", "fish-title", `¿Reabrir la tienda real en ${s.name}?`);
+          title.style.fontSize = "11px";
+          box.appendChild(title);
+          const actRow = el("div", "row-gap");
+          actRow.style.marginTop = "6px";
+          const yesBtn = el("button", "btn-primary", inFlight ? `Confirmando con ${s.name}…` : `Sí, reabrir tienda en ${s.name}`);
+          yesBtn.type = "button";
+          yesBtn.style.flex = "1";
+          yesBtn.style.fontSize = "11px";
+          yesBtn.disabled = inFlight;
+          yesBtn.addEventListener("click", async () => {
+            const ack = await callCara<ActionAck>("SetPortalStoreState", s.id, "open_store", "", true);
+            ctx.setStorePrompt(null);
+            ctx.applyAck(ack);
+          });
+          const noBtn = el("button", "btn-secondary", "Dejar cerrada");
+          noBtn.type = "button";
+          noBtn.style.fontSize = "10px";
+          noBtn.disabled = inFlight;
+          noBtn.addEventListener("click", () => {
+            ctx.setStorePrompt(null);
+            ctx.renderAll();
+          });
+          actRow.append(yesBtn, noBtn);
+          box.appendChild(actRow);
+        }
+        drawer.appendChild(box);
+      }
     }
     body.appendChild(drawer);
     window.requestAnimationFrame(() => {

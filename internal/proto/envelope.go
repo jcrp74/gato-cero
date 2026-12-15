@@ -109,6 +109,8 @@ func (c *CaraCommandPayload) UnmarshalJSON(data []byte) error {
 		p, err = decodeAs[DismissNoticePayload](w.Payload)
 	case CaraCommandTriggerDemoScene:
 		p, err = decodeAs[DemoScene](w.Payload)
+	case CaraCommandSetPortalStoreState:
+		p, err = decodeAs[SetPortalStoreStatePayload](w.Payload)
 	default:
 		return fmt.Errorf("unknown cara command: %d", w.Action)
 	}
@@ -249,30 +251,34 @@ func (nm NmMessage) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("unknown nm payload: %d", nm.Payload)
 	}
 	return json.Marshal(struct {
-		ExtensionID   string            `json:"extension_id"`
-		ChromeProfile string            `json:"chrome_profile"`
-		Payload       NmPayloadEnvelope `json:"payload"`
+		ExtensionID    string            `json:"extension_id"`
+		ChromeProfile  string            `json:"chrome_profile"`
+		PortInstanceID string            `json:"port_instance_id,omitempty"`
+		Payload        NmPayloadEnvelope `json:"payload"`
 	}{
-		ExtensionID:   nm.ExtensionID,
-		ChromeProfile: nm.ChromeProfile,
-		Payload:       NmPayloadEnvelope{Event: nm.Payload, Payload: inner},
+		ExtensionID:    nm.ExtensionID,
+		ChromeProfile:  nm.ChromeProfile,
+		PortInstanceID: nm.PortInstanceID,
+		Payload:        NmPayloadEnvelope{Event: nm.Payload, Payload: inner},
 	})
 }
 
 // UnmarshalJSON implementa json.Unmarshaler para NmMessage según el contrato Rust.
 func (nm *NmMessage) UnmarshalJSON(data []byte) error {
 	var w struct {
-		ExtensionID   string            `json:"extension_id"`
-		ChromeProfile string            `json:"chrome_profile"`
-		Payload       NmPayloadEnvelope `json:"payload"`
+		ExtensionID    string            `json:"extension_id"`
+		ChromeProfile  string            `json:"chrome_profile"`
+		PortInstanceID string            `json:"port_instance_id,omitempty"`
+		Payload        NmPayloadEnvelope `json:"payload"`
 	}
 	if err := json.Unmarshal(data, &w); err != nil {
 		return err
 	}
 	out := NmMessage{
-		ExtensionID:   w.ExtensionID,
-		ChromeProfile: w.ChromeProfile,
-		Payload:       w.Payload.Event,
+		ExtensionID:    w.ExtensionID,
+		ChromeProfile:  w.ChromeProfile,
+		PortInstanceID: w.PortInstanceID,
+		Payload:        w.Payload.Event,
 	}
 	switch v := w.Payload.Payload.(type) {
 	case HeartbeatPayload:

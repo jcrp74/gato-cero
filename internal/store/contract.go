@@ -16,6 +16,8 @@ const (
 	DefaultDemoToken = "demo-local-token" //nolint:gosec // G101: valor público de demo local, no es credencial real
 	// TokenFileName es el nombre del archivo cifrado con DPAPI en dataDir.
 	TokenFileName = "station.token.dpapi"
+	// CRMTokenFileName es el archivo cifrado con DPAPI para el token de endpoint del CRM.
+	CRMTokenFileName = "crm.token.dpapi" //nolint:gosec // nombre de archivo, no una credencial
 	// PrefsFileName es el nombre del archivo de preferencias locales en dataDir.
 	PrefsFileName = "prefs.json"
 )

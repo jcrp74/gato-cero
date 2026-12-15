@@ -19,6 +19,7 @@ type StationConfig struct {
 	NodeID      string `json:"node_id,omitempty"`
 	WorkerURL   string `json:"worker_url,omitempty"`
 	ClientHours string `json:"client_hours,omitempty"`
+	CRMURL      string `json:"crm_url,omitempty"`
 }
 
 // LoadStationConfig lee station.json desde dataDir; si no existe devuelve valores vacíos.

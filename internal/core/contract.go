@@ -24,17 +24,20 @@ const (
 
 // Config agrupa toda la configuración de arranque de gato-core.
 type Config struct {
-	NodeID              string
-	WorkerURL           string
-	PipeName            string
-	DataDir             string
-	RingMaxBytes        int
-	LocalTickMs         uint64
-	PollIntervalMs      uint64
-	IgnorePeakHoursDemo bool
-	TokenOverride       string
-	LocalApps           []string
-	LocalIngestPort     uint16
+	NodeID                string
+	WorkerURL             string
+	CRMURL                string
+	CRMToken              string
+	PipeName              string
+	DataDir               string
+	RingMaxBytes          int
+	LocalTickMs           uint64
+	PollIntervalMs        uint64
+	IgnorePeakHoursDemo   bool
+	AllowStoreControlDemo bool
+	TokenOverride         string
+	LocalApps             []string
+	LocalIngestPort       uint16
 }
 
 // ControlExecResult resume el resultado de ejecutar un ControlCommand C6.
@@ -100,6 +103,8 @@ func DefaultConfig() Config {
 	return Config{
 		NodeID:              nodeID,
 		WorkerURL:           workerURL,
+		CRMURL:              strings.TrimSpace(os.Getenv("GATO_CRM_URL")),
+		CRMToken:            strings.TrimSpace(os.Getenv("GATO_CRM_TOKEN")),
 		PipeName:            pipeName,
 		DataDir:             dataDir,
 		RingMaxBytes:        store.DefaultRingMaxBytes,

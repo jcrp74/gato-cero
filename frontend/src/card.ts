@@ -45,6 +45,7 @@ export async function mountCard(root: HTMLElement): Promise<() => void> {
   let view: ViewModel = await callCara<ViewModel>("GetViewModel");
   let activeTab: TabId = "home";
   let pauseDrawerOpen = false;
+  let storePrompt: { appId: string; mode: "close" | "open"; duration: string } | null = null;
   let activeDemoScene = "healthy_reset";
   let demoTourTimer: number | null = null;
   const expandedSent = new Set<string>();
@@ -206,6 +207,13 @@ export async function mountCard(root: HTMLElement): Promise<() => void> {
     },
     setPauseDrawerOpen: (v) => {
       pauseDrawerOpen = v;
+      if (!v) storePrompt = null;
+    },
+    get storePrompt() {
+      return storePrompt;
+    },
+    setStorePrompt: (p) => {
+      storePrompt = p;
     },
     expandedSent,
     get copiedEventId() {

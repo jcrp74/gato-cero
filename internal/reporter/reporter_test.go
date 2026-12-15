@@ -265,3 +265,106 @@ func TestLocalIngestServerAuthBoundsAndMultiConnector(t *testing.T) {
 		t.Errorf("got status %d, want 200", respNm.StatusCode)
 	}
 }
+
+func TestCRMClientSendConnectorPause(t *testing.T) {
+	t.Parallel()
+
+	const crmToken = "crm-bearer-demo" //nolint:gosec // G101: token ficticio de prueba
+	var (
+		mu       sync.Mutex
+		calls    int
+		lastAuth string
+		lastCT   string
+		lastBody ConnectorPauseNotice
+		status   = http.StatusOK
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/endpoint/conector-pausa" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		mu.Lock()
+		calls++
+		lastAuth = r.Header.Get("Authorization")
+		lastCT = r.Header.Get("Content-Type")
+		_ = json.NewDecoder(r.Body).Decode(&lastBody)
+		code := status
+		mu.Unlock()
+
+		w.WriteHeader(code)
+		if code == http.StatusOK {
+			_, _ = w.Write([]byte(`{"ok":true,"cambio":true}`))
+		}
+	}))
+	defer srv.Close()
+
+	client := NewCRMClient(srv.URL, 2*time.Second)
+	hastaMs := int64(1797292800000)
+
+	// 1. 200 OK al cerrar tienda
+	if err := client.SendConnectorPause(context.Background(), crmToken, ConnectorPauseNotice{
+		Conector:      "rappi",
+		Pausado:       true,
+		HastaMs:       &hastaMs,
+		TiendaCerrada: true,
+		Por:           "tienda_cerrada_manual",
+		Quien:         "encargado",
+	}); err != nil {
+		t.Fatalf("SendConnectorPause 200 error = %v", err)
+	}
+
+	mu.Lock()
+	if calls != 1 || lastAuth != "Bearer "+crmToken || lastCT != "application/json" {
+		mu.Unlock()
+		t.Fatalf("calls=%d auth=%q ct=%q", calls, lastAuth, lastCT)
+	}
+	if lastBody.Conector != "rappi" || !lastBody.Pausado || !lastBody.TiendaCerrada || lastBody.HastaMs == nil || *lastBody.HastaMs != hastaMs || lastBody.Por != "tienda_cerrada_manual" {
+		mu.Unlock()
+		t.Fatalf("unexpected body: %+v", lastBody)
+	}
+
+	// 2. 204 No Content (interruptor apagado en CRM) -> nil sin reintentos
+	status = http.StatusNoContent
+	mu.Unlock()
+
+	if err := client.SendConnectorPause(context.Background(), crmToken, ConnectorPauseNotice{
+		Conector:        "rappi",
+		Pausado:         false,
+		TiendaReabierta: true,
+		Por:             "tienda_reabierta_manual",
+		Quien:           "encargado",
+	}); err != nil {
+		t.Fatalf("SendConnectorPause 204 error = %v", err)
+	}
+	mu.Lock()
+	if calls != 2 || !lastBody.TiendaReabierta || lastBody.Pausado {
+		mu.Unlock()
+		t.Fatalf("after 204 calls=%d body=%+v", calls, lastBody)
+	}
+
+	// 3. 401 Unauthorized -> HTTPStatusError
+	status = http.StatusUnauthorized
+	mu.Unlock()
+
+	err := client.SendConnectorPause(context.Background(), "bad", ConnectorPauseNotice{Conector: "rappi", Pausado: true})
+	if err == nil {
+		t.Fatal("expected HTTPStatusError on 401")
+	}
+	if !strings.Contains(err.Error(), "401") {
+		t.Fatalf("expected 401 in error, got %v", err)
+	}
+
+	// 4. Cliente vacío / nil es no-op seguro
+	if err := NewCRMClient("", time.Second).SendConnectorPause(context.Background(), crmToken, ConnectorPauseNotice{Conector: "rappi"}); err != nil {
+		t.Fatalf("empty client error = %v", err)
+	}
+	var nilClient *CRMClient
+	if err := nilClient.SendConnectorPause(context.Background(), crmToken, ConnectorPauseNotice{Conector: "rappi"}); err != nil {
+		t.Fatalf("nil client error = %v", err)
+	}
+}
